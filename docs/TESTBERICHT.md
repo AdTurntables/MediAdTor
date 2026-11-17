@@ -71,6 +71,17 @@ Computer, CPU-Last, Underruns, Flash-Schreiben auf dem Gerät, Verhalten bei Ver
 - Automatisches Speichern nur, wenn keine Musik läuft (Flash-Schreiben = ~50 ms Stille). SAVE speichert immer sofort.
 - Die Ausgaberate ist fest 44,1 kHz (Board-Takt); das SDK liefert Bluetooth bereits in dieser Rate, die Firmware resampelt nicht.
 
+## 2a. Änderung in 0.2 (Hardware-Rückmeldung: FM-1 erscheint nicht in der Bluetooth-Liste)
+
+- Bluetooth wird jetzt mit Audio **und** BLE-MIDI eingeschaltet. Das ist die Kombination, die M-VAVEs eigene
+  Firmware immer setzt (`fm1_open/app/project.c`). MIDI wird nicht benutzt. Ob das die Ursache war, ist **nicht
+  bestätigt**.
+- Systeminfo, Zeile `BT Diag`: `rc` = Antwort auf das Einschalten (0 angenommen, -1 ungültig, -2 belegt, -3 nicht
+  bereit), `f` = vom Stack gemeldete Funktionen (1 Audio, 2 MIDI, 3 beides), `r` = Stack bereit (1/0), `st` =
+  Zustand (0 aus, 1 startet, 2 wartet, 3 verbunden, 4 spielt).
+- Firmware `dist/fm1-bt-dsp-0.2.fwsc`, SHA-256 `30bb7beb4bcb64c7cf79d37d30d09e4e7448db847781a99046946988488a0372`
+  (K, im Emulator angezeigt, nicht auf Hardware getestet).
+
 ## 3. Testplan für die echte FM-1-Hardware
 
 Vorbereitung: Projekte mit der M-VAVE Workbench sichern; `FM-1_015.fwsc` (siehe Wiederherstellung) bereitlegen;
@@ -79,7 +90,7 @@ Kopfhörer **leise** einstellen (die Firmware gibt bis 0 dBFS aus).
 | # | Schritt | Erwartung | Bei Abweichung notieren |
 |---|---|---|---|
 | H1 | Firmware flashen (Tab Install) | Gerät startet, Home-Screen `STARTET` → `WARTET` | Foto des Bildschirms; ggf. roter Absturzbildschirm mit Adresse |
-| H2 | Am Handy BT-Geräte suchen | ein FM-1-Eintrag erscheint (Name notieren!) | Name, ob PIN verlangt wird |
+| H2 | Am Handy BT-Geräte suchen | ein Eintrag erscheint, vermutlich „FM1 Community“ (Name notieren!) | Name, ob PIN verlangt wird |
 | H3 | Koppeln, Musik starten | `VERBUNDEN` → `SPIELT`, IN/OUT-Pegel bewegen sich, Ton am 3,5-mm-Ausgang | Knacksen? Aussetzer? |
 | H4 | PLAY (Bypass) mehrmals | Umschalten ohne Knacken; LED PLAY aus = Bypass | |
 | H5 | PRESETS durch WARM/BRIGHT/BASS/VOCAL | hörbare, saubere Wechsel | |

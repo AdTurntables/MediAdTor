@@ -169,6 +169,7 @@ typedef struct {
   uint8_t audio_connected, audio_playing; /* a phone or computer, for audio */
   uint8_t ble_role, ble_state;            /* ble_central's, BLE_* (BLE_READY: MIDI flows) */
   uint8_t ble_count, ble_error;           /* devices found by ble_scan; the last failure (0 none) */
+  uint8_t features;                       /* BT_AUDIO | BT_MIDI as the stack reports them */
 } bt_status_t;
 int bt_enable(int features); /* BT_AUDIO | BT_MIDI, 0 off */
 void bt_status(bt_status_t *s);

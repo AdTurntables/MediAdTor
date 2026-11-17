@@ -385,7 +385,17 @@ static void draw_info(void) {
   p = put_uint(p, t % 60);
   put(p, "s");
   info_line(56, "Laufzeit", b);
-  info_line(72, "Audio", "44.1k/24bit +1.5ms");
+  /* Bluetooth as the stack sees it: rc of the last switch-on, features (1 audio, 2 MIDI), ready, connected, playing */
+  p = put(b, "rc ");
+  p = app.bt_rc < 0 ? put(p, "-") : p;
+  p = put_uint(p, (uint32_t)(app.bt_rc < 0 ? -app.bt_rc : app.bt_rc));
+  p = put(p, " f");
+  p = put_uint(p, app.bt_feat);
+  p = put(p, " r");
+  p = put_uint(p, app.bt_ready);
+  p = put(p, " st");
+  put_uint(p, (uint32_t)app.bt_state);
+  info_line(72, "BT Diag", b);
   /* DSP time per block (2902 us at 128 frames; the emulator's blocks are 256) */
   p = put_uint(b, n ? aload.us_sum / n : 0);
   p = put(p, " us, max ");

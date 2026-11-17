@@ -264,6 +264,7 @@ int bt_enable(int features) { return mv_bt_configure((unsigned)features & 3u); }
 void bt_status(bt_status_t *s) {
   uint8_t f, pending;
   mv_bt_status(&f, &s->ready, &s->audio_connected, &s->audio_playing);
+  s->features = f;
   mv_ble_status(&s->ble_role, &s->ble_state, &s->ble_count, &s->ble_error, &pending);
 }
 int ble_central(int on) { return mv_ble_role(on); }

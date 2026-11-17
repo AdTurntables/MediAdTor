@@ -48,6 +48,8 @@ typedef struct {
   int screen, cursor[SCR_COUNT];
   int bt_state;
   uint32_t bt_since, bt_connects, bt_drops;
+  int bt_rc;                 /* the last answer to bt_enable (0 taken, -1 invalid, -2 busy, -3 not ready) */
+  uint8_t bt_feat, bt_ready; /* what the stack reports */
   uint32_t dirty_at, saved_at;
   int dirty, save_rc;
   int16_t curve[CURVE_POINTS];

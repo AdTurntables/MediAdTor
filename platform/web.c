@@ -44,6 +44,7 @@ int bt_enable(int features) { bt_feat = (uint32_t)features; return 0; }
 void bt_status(bt_status_t *s) {
   *s = (bt_status_t){0};
   s->ready = bt_feat != 0;
+  s->features = (uint8_t)bt_feat;
   s->audio_connected = bt_feat && bt_sim != 0;
   s->audio_playing = bt_feat && bt_sim == 1;
 }

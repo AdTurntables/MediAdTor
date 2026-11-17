@@ -192,11 +192,14 @@ void app_factory_reset(void) {
 }
 
 /* ---- Bluetooth: the SDK runs the stack (pairing, A2DP, its own reconnection); we switch it and watch it */
+/* audio and BLE MIDI together: the combination M-VAVE's own firmware always switches on (fm1_open app/project.c);
+ * MIDI is not used here, it only keeps the stack in its usual configuration */
+#define BT_FEATURES (BT_AUDIO | BT_MIDI)
 static int bt_want = -1; /* an enable still to be accepted */
 static uint32_t bt_restart_at;
 void app_bt_set(int on) {
   app.s.bt_on = (uint8_t)!!on;
-  bt_want = on ? BT_AUDIO : 0;
+  bt_want = on ? BT_FEATURES : 0;
 }
 void app_bt_restart(void) {
   if (!app.s.bt_on) {
@@ -212,19 +215,21 @@ static void bt_poll(void) {
   bt_status_t st;
   if (bt_want >= 0) {
     int rc = bt_enable(bt_want);
+    app.bt_rc = rc;
     if (rc == 0 || rc == -1) {
       bt_want = -1;
     }
   }
   if (bt_restart_at && (int32_t)(millis() - bt_restart_at) >= 0) {
     bt_restart_at = 0;
-    bt_want = app.s.bt_on ? BT_AUDIO : 0;
+    bt_want = app.s.bt_on ? BT_FEATURES : 0;
   }
   if (millis() - at < 200) {
     return;
   }
   at = millis();
   bt_status(&st);
+  app.bt_feat = st.features, app.bt_ready = st.ready;
   int was = app.bt_state, now;
   if (!app.s.bt_on || bt_restart_at) {
     now = BTS_OFF;
