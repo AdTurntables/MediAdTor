@@ -199,6 +199,12 @@ typedef struct {
 } audio_stats_t;
 void audio_stats(audio_stats_t *s);
 uint32_t battery_raw(void); /* the battery ADC 0..1023 (uncalibrated), 0 where unknown */
+#if FOMA_HIRES_OUT
+/* what the computer records over USB (usb_audio, "mvave"): USB_OUT_FIXED the output before the MASTER knob,
+ * USB_OUT_MASTER after it (what the jack plays), USB_OUT_OFF nothing */
+enum { USB_OUT_FIXED, USB_OUT_MASTER, USB_OUT_OFF };
+void usb_out_mode(int mode);
+#endif
 
 /* ---- settings: up to SETTINGS_MAX bytes that survive power-off (three 4 KiB flash sectors, less a header). Saving stalls the sound for
  * ~50 ms a sector:

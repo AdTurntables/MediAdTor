@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #define EQ_BANDS 5
+#define CURVE_POINTS 120 /* the curve's frequencies (tools/gen_dsp_tables.py makes the same number) */
 #define DSP_SUB 64                /* frames per internal step: the glide and look-ahead granule */
 #define DSP_LOOKAHEAD DSP_SUB     /* the limiter's look-ahead (constant latency, 1.45 ms) */
 #define Q28_ONE (1 << 28)

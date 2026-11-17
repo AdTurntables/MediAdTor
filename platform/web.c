@@ -138,6 +138,9 @@ int button_released(int b) { return (unsigned)b < BTN_COUNT && (in_br >> b & 1u)
 int32_t encoder(int e) { return (unsigned)e < ENC_COUNT ? in_enc[e] : 0; }
 uint32_t master_knob(void) { return web_master_v; }
 uint32_t battery_raw(void) { return 0; }
+#if FOMA_HIRES_OUT
+void usb_out_mode(int mode) { (void)mode; }
+#endif
 static uint32_t web_blocks;
 void audio_stats(audio_stats_t *s) { *s = (audio_stats_t){0}; s->blocks = web_blocks; }
 void led_key(int k, int on) {

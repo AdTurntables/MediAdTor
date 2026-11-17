@@ -2,6 +2,7 @@
 #ifndef DSP_TABLES_H
 #define DSP_TABLES_H
 #include <stdint.h>
+#include "dsp.h"
 
 static const uint32_t CORDIC_ATAN[31] = {
   536870912u, 316933406u, 167458907u, 85004756u, 42667331u, 21354465u, 10679838u, 5340245u,
@@ -62,7 +63,7 @@ static const uint32_t LOG2_FRAC_Q16[65] = {
   59434, 60219, 60997, 61769, 62534, 63294, 64047, 64794,
   65536,
 };
-#define CURVE_POINTS 120
+typedef char curve_points_match_dsp_h[CURVE_POINTS == 120 ? 1 : -1];
 #define PHASE_PER_HZ_Q16 6382652533ull /* 2^32 / fs, Q16 */
 static const uint32_t CURVE_PHASE[120] = {
   1947831u, 2064246u, 2187618u, 2318363u, 2456923u, 2603764u, 2759382u, 2924300u,

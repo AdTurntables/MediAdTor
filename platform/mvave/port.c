@@ -168,6 +168,10 @@ static int32_t btin[2 * MV_BLOCK];
 static int btin_on;
 const int32_t *bt_audio_in(void) { return btin_on ? btin : 0; }
 #endif
+#if FOMA_HIRES_OUT
+static volatile int usb_mode;
+void usb_out_mode(int mode) { usb_mode = mode; }
+#endif
 void mv_render(int32_t *q23) {
   static int32_t blk[2 * MV_BLOCK];
 #if FOMA_USB_AUDIO
@@ -185,12 +189,18 @@ void mv_render(int32_t *q23) {
   audio(blk, MV_BLOCK);
   int32_t g = master_q12;
 #if FOMA_HIRES_OUT
-  for (unsigned i = 0; i < 2 * MV_BLOCK; i++) { /* audio() gave Q23: MASTER (unity at the top), clipped to 24 bits */
-    int32_t v = g == 4096 ? blk[i] : (int32_t)(((int64_t)blk[i] * g) >> 12);
-    q23[i] = v > 8388607 ? 8388607 : v < -8388608 ? -8388608
-                                                  : v;
+  for (unsigned i = 0; i < 2 * MV_BLOCK; i++) { /* audio() gave Q23: clipped to 24 bits, then MASTER (unity at the top) */
+    int32_t v = blk[i];
+    v = v > 8388607 ? 8388607 : v < -8388608 ? -8388608
+                                             : v;
+    blk[i] = v;
+    q23[i] = g == 4096 ? v : (int32_t)(((int64_t)v * g) >> 12);
   }
-  mv_usb_out(q23);
+  if (usb_mode == USB_OUT_FIXED) {
+    mv_usb_out(blk); /* the computer records the processed signal at a fixed level */
+  } else if (usb_mode == USB_OUT_MASTER) {
+    mv_usb_out(q23);
+  }
   return;
 #endif
   for (unsigned i = 0; i < 2 * MV_BLOCK; i++) { /* MASTER, then Q15 -> Q23 at -6 dBFS (as on Felucca's platform) */
