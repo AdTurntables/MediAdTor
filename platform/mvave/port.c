@@ -40,7 +40,7 @@ uint32_t micros(void) { return mv_ticks() / TICKS_PER_US; }
 #endif
 
 /* ---- the panel, as one pass of loop() sees it */
-static uint32_t in_keys, in_kp, in_kr, in_btn, in_bp, in_br, in_master = 512;
+static uint32_t in_keys, in_kp, in_kr, in_btn, in_bp, in_br, in_master = 512, in_battery;
 static int32_t in_enc[ENC_COUNT];
 static volatile int32_t master_q12 = 2048;
 
@@ -59,7 +59,13 @@ static void input_snapshot(void) {
   }
   knob_avg += ((int32_t)c.knob * 16 - knob_avg) / 8;
   in_master = (uint32_t)(knob_avg / 16);
+  in_battery = c.battery;
   master_q12 = (int32_t)((in_master * in_master) >> 8);
+#if FOMA_HIRES_OUT
+  if (in_master >= 1016u) {
+    master_q12 = 4096; /* the knob's top: exactly unity, so a flat path stays bit-exact */
+  }
+#endif
 }
 uint32_t keys(void) { return in_keys; }
 int key_held(int k) { return (unsigned)k < KEY_COUNT && (in_keys >> k & 1u); }
@@ -71,6 +77,8 @@ int button_pressed(int b) { return (unsigned)b < BTN_COUNT && (in_bp >> b & 1u);
 int button_released(int b) { return (unsigned)b < BTN_COUNT && (in_br >> b & 1u); }
 int32_t encoder(int e) { return (unsigned)e < ENC_COUNT ? in_enc[e] : 0; }
 uint32_t master_knob(void) { return in_master; }
+uint32_t battery_raw(void) { return in_battery; }
+void audio_stats(audio_stats_t *s) { mv_audio_stats(&s->blocks, &s->overruns, &s->short_intervals, &s->peak_permille); }
 
 static uint32_t led_k, led_b; /* what is lit: the SDK is told only of changes */
 void led_key(int k, int on) {
@@ -176,6 +184,15 @@ void mv_render(int32_t *q23) {
   }
   audio(blk, MV_BLOCK);
   int32_t g = master_q12;
+#if FOMA_HIRES_OUT
+  for (unsigned i = 0; i < 2 * MV_BLOCK; i++) { /* audio() gave Q23: MASTER (unity at the top), clipped to 24 bits */
+    int32_t v = g == 4096 ? blk[i] : (int32_t)(((int64_t)blk[i] * g) >> 12);
+    q23[i] = v > 8388607 ? 8388607 : v < -8388608 ? -8388608
+                                                  : v;
+  }
+  mv_usb_out(q23);
+  return;
+#endif
   for (unsigned i = 0; i < 2 * MV_BLOCK; i++) { /* MASTER, then Q15 -> Q23 at -6 dBFS (as on Felucca's platform) */
     int32_t v = (blk[i] * g) >> 12;
     v = v > 32767 ? 32767 : v < -32767 ? -32767

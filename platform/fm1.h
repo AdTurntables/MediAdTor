@@ -25,6 +25,9 @@
 #ifndef FOMA_BLUETOOTH
 #define FOMA_BLUETOOTH 0 /* bluetooth: BLE MIDI, bt_*() / ble_*() (and audio from a phone: the "mvave" platform) */
 #endif
+#ifndef FOMA_HIRES_OUT
+#define FOMA_HIRES_OUT 0 /* hires_out (btdsp): audio() writes signed Q23 (+-8388607, 0 dBFS) instead of +-32767 */
+#endif
 /* FOMA_MVAVE: 1 when built on M-VAVE's FM1 SDK ("platform": "mvave" in firmware.json), else Felucca's platform */
 #ifndef FOMA_MVAVE
 #define FOMA_MVAVE 0
@@ -188,6 +191,14 @@ const int32_t *bt_audio_in(void); /* in audio(): this block from Bluetooth (as a
  * plays. The platform doesn't play it itself */
 const int32_t *audio_in(void);
 #endif
+
+/* ---- audio timing diagnostics (btdsp): blocks rendered, late/overrun blocks, and the longest audio interrupt
+ * so far in 1/1000 of a block's time (1000 = the whole block). Zero where unknown (the emulator). From loop() */
+typedef struct {
+  uint32_t blocks, overruns, short_intervals, peak_permille;
+} audio_stats_t;
+void audio_stats(audio_stats_t *s);
+uint32_t battery_raw(void); /* the battery ADC 0..1023 (uncalibrated), 0 where unknown */
 
 /* ---- settings: up to SETTINGS_MAX bytes that survive power-off (three 4 KiB flash sectors, less a header). Saving stalls the sound for
  * ~50 ms a sector:

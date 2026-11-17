@@ -31,16 +31,51 @@ static uint32_t now_ms, now_us, fb_gen;
 #if FOMA_USB_AUDIO
 const int32_t *audio_in(void) { return 0; } /* (the emulator has no audio from a computer yet) */
 #endif
-#if FOMA_BLUETOOTH /* (no Bluetooth in the emulator: never ready) */
-int bt_enable(int features) { return (void)features, -3; }
-void bt_status(bt_status_t *s) { *s = (bt_status_t){0}; }
+#if FOMA_BLUETOOTH
+/* btdsp: the emulator stands in for a phone playing over Bluetooth. web_bt_sim(mode) from the page's console:
+ * 0 nothing connected, 1 connected + a test programme (noise, tones, a sweep), 2 connected, paused */
+static uint32_t bt_sim = 1, bt_feat;
+static int32_t bt_blk[2u * HALF_FRAMES];
+static uint32_t bt_ph, bt_ph2, bt_sweep, bt_noise = 22222u, bt_t;
+static int32_t bt_pink[3];
+EXPORT(web_bt_sim)
+void web_bt_sim(uint32_t mode) { bt_sim = mode; }
+int bt_enable(int features) { bt_feat = (uint32_t)features; return 0; }
+void bt_status(bt_status_t *s) {
+  *s = (bt_status_t){0};
+  s->ready = bt_feat != 0;
+  s->audio_connected = bt_feat && bt_sim != 0;
+  s->audio_playing = bt_feat && bt_sim == 1;
+}
+static void bt_sim_block(void) { /* 2 s each: pink-ish noise, 1 kHz + 60 Hz, a slow log sweep */
+  uint32_t i, seg = (bt_t / (2u * 44100u)) % 3u;
+  for (i = 0; i < HALF_FRAMES; i++, bt_t++) {
+    int32_t s;
+    if (seg == 0) {
+      bt_noise ^= bt_noise << 13, bt_noise ^= bt_noise >> 17, bt_noise ^= bt_noise << 5;
+      int32_t w = (int32_t)bt_noise >> 18; /* +-8192 */
+      bt_pink[0] = (bt_pink[0] * 31 + w * 4) / 32;
+      bt_pink[1] = (bt_pink[1] * 7 + w * 2) / 8;
+      s = bt_pink[0] + bt_pink[1] + w / 2;
+    } else if (seg == 1) {
+      bt_ph += 97392u * 1000u, bt_ph2 += 97392u * 60u;
+      s = sine(bt_ph) / 4 + sine(bt_ph2) / 4;
+    } else {
+      bt_sweep = bt_sweep ? bt_sweep + (bt_sweep >> 15) : 97392u * 20u;
+      if (bt_sweep > 97392u * 20000u) bt_sweep = 97392u * 20u;
+      bt_ph += bt_sweep;
+      s = sine(bt_ph) / 3;
+    }
+    bt_blk[2u * i] = bt_blk[2u * i + 1u] = s;
+  }
+}
 int ble_central(int on) { return (void)on, -3; }
 int ble_scan(void) { return -3; }
 int ble_device(int i, char name[25], int *rssi) { return (void)i, (void)name, (void)rssi, -1; }
 int ble_connect(int i) { return (void)i, -3; }
 int ble_disconnect(void) { return -3; }
 int ble_forget(void) { return -3; }
-const int32_t *bt_audio_in(void) { return 0; }
+const int32_t *bt_audio_in(void) { return bt_feat & BT_AUDIO && bt_sim == 1 ? bt_blk : 0; }
 #endif
 
 uint32_t millis(void) { return now_ms; }
@@ -102,6 +137,9 @@ int button_pressed(int b) { return (unsigned)b < BTN_COUNT && (in_bp >> b & 1u);
 int button_released(int b) { return (unsigned)b < BTN_COUNT && (in_br >> b & 1u); }
 int32_t encoder(int e) { return (unsigned)e < ENC_COUNT ? in_enc[e] : 0; }
 uint32_t master_knob(void) { return web_master_v; }
+uint32_t battery_raw(void) { return 0; }
+static uint32_t web_blocks;
+void audio_stats(audio_stats_t *s) { *s = (audio_stats_t){0}; s->blocks = web_blocks; }
 void led_key(int k, int on) {
   if ((unsigned)k < KEY_COUNT) {
     led_k = on ? led_k | 1u << k : led_k & ~(1u << k);
@@ -240,11 +278,21 @@ static void tick(void) {
 #if FOMA_MIDI_CLOCK
     clock_block(HALF_FRAMES, now_us);
 #endif
+#if FOMA_BLUETOOTH
+    if (bt_sim == 1) {
+      bt_sim_block();
+    }
+#endif
     audio(blk, HALF_FRAMES);
+    web_blocks++;
     for (i = 0; i < HALF_FRAMES; i++) {
       uint32_t r = (ring_w++ % RING) * 2u, c;
       for (c = 0; c < 2u; c++) {
+#if FOMA_HIRES_OUT
+        int32_t v = (int32_t)(((int64_t)blk[2u * i + c] * (int32_t)(web_master_v >= 1016u ? 4096u : q12)) >> 12) >> 8;
+#else
         int32_t v = (blk[2u * i + c] * (int32_t)q12) >> 12;
+#endif
         v = v > 32767 ? 32767 : v < -32767 ? -32767
                                            : v;
         ring[r + c] = (float)v / 65536.0f; /* the FM-1's DAC gets it 6 dB down */

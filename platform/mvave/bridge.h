@@ -20,9 +20,11 @@ struct mv_controls {
   uint32_t buttons; /* bit b: button b, foma's BTN_* order */
   int16_t enc[7];   /* detents since the last read */
   uint16_t knob;    /* MASTER, 0..1023 */
+  uint16_t battery; /* battery ADC, 0..1023 */
 };
 void mv_controls(struct mv_controls *c);
-void mv_led(unsigned id, int on); /* 0..13 buttons, 14..40 keys */
+void mv_led(unsigned id, int on);
+void mv_audio_stats(uint32_t *blocks, uint32_t *overruns, uint32_t *short_intervals, uint32_t *peak_permille); /* 0..13 buttons, 14..40 keys */
 uint32_t mv_millis(void);
 uint32_t mv_ticks(void);
 uint32_t mv_irq_save(void);

@@ -1,10 +1,12 @@
 {
-  "name": "FOMA",
+  "name": "FM1 BT DSP",
   "version": "0.1",
-  "identity": "FM-1_95",
+  "identity": "FM-1_94",
+  "platform": "mvave",
   "options": {
     "usb_audio": true,
-    "trs_midi": true,
-    "midi_clock": true
+    "trs_midi": false,
+    "midi_clock": false,
+    "bluetooth": true
   }
 }

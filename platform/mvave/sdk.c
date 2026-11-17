@@ -61,8 +61,18 @@ void mv_controls(struct mv_controls *c) {
     c->enc[e] = s.encoders[e];
   }
   c->knob = s.knob;
+  c->battery = s.battery;
 }
 void mv_led(unsigned id, int on) { fm1_led_set(id, on); }
+void mv_audio_stats(uint32_t *blocks, uint32_t *overruns, uint32_t *short_intervals, uint32_t *peak_permille) {
+  struct fm1_audio_stats s = {0};
+  uint32_t clock = fm1_device_clock();
+  /* the audio timer ticks per block, as board/audio.c computes them */
+  uint32_t block = clock ? (uint32_t)((uint64_t)clock * FM1_BLOCK_FRAMES / 44118U) : 0;
+  fm1_audio_stats_read(&s);
+  *blocks = s.blocks, *overruns = s.overruns, *short_intervals = s.short_intervals;
+  *peak_permille = block ? s.peak_ticks / (block / 1000U ? block / 1000U : 1U) : 0;
+}
 uint32_t mv_millis(void) { return fm1_millis(); }
 uint32_t mv_ticks(void) { return fm1_device_ticks(); }
 uint32_t mv_irq_save(void) { return fm1_device_irq_save(); }
