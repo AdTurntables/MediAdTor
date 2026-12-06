@@ -9,9 +9,9 @@
   Bibliothek nicht mehr auf. Ist ein Computer angeschlossen, wird der Host nicht eingeschaltet.
 - **Zurück** in den Geräte-Modus geht nur per Neustart (die Bibliothek kann den Controller nicht neu
   übernehmen): REC 2× auf der USB-Seite oder Aus/An.
-- **Aufzählung** (Steuer-Task in `mv_loop`): Root-Port-Reset, Deskriptoren, bei Hubs deren Ports (bis zu zwei
-  Ebenen, z. B. Hub mit Netzteil + der eingebaute Hub des Traktor Kontrol Z2; Hot-Plug per Abfrage aller Hub-Ports),
-  erstes Gerät mit Audio-Streaming-OUT gewinnt. Eine dritte Hub-Ebene wird nicht bedient.
+- **Aufzählung** (Steuer-Task in `mv_loop`): Root-Port-Reset, Deskriptoren, bei Hubs deren Ports (bis zu vier
+  Ebenen: große Hubs sind oft zwei Hub-Chips hintereinander, dazu z. B. der eingebaute Hub des Traktor Kontrol Z2; Hot-Plug per Abfrage aller Hub-Ports),
+  erstes Gerät mit Audio-Streaming-OUT gewinnt. Eine fünfte Hub-Ebene wird nicht bedient. Die Seite zählt Hub-Chips, nicht Geräte.
 - **Format-Wahl**: UAC1 und UAC2; 44,1 kHz bevorzugt, sonst 48 kHz; die Einstellung mit den meisten Kanälen
   (ab 0.2, damit alle Ausgänge wählbar sind), dann 24 vor 16 Bit. UAC1 setzt die
   Rate am Endpunkt, UAC2 an der Clock-Entity (Clock-Selector wird verfolgt). Mono-Karten bekommen L+R gemittelt,
@@ -84,6 +84,8 @@ M-VAVE Workbench bzw. Tab *Rescue* (Originalfirmware).
 - **0.2 prüfen**: Z2 über Hub (zeigt die Seite „KEIN AUDIO“ mit dem Namen, bietet der Z2 bei Full-Speed keinen Ton an);
   Ausgangspaar beim UMC204HD (4 Ausgänge) und Z2 (OUT 1/2 Master, 3/4 Kopfhörer); FM-1 stumm, solange die Karte spielt;
   Lesbarkeit.
+- **0.2 am Gerät**: Seite zeigte „2 Hub-Chips“ schon ohne Z2 → Andreas' Hub besteht aus zwei Hub-Chips, der Z2 wäre die
+  dritte Ebene (0.2: max. 2). **0.3**: bis zu vier Ebenen.
 
 ## Offene Punkte (nur am Gerät klärbar)
 

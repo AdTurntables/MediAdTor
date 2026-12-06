@@ -1,6 +1,6 @@
 {
   "name": "FM1 BT USB",
-  "version": "0.2",
+  "version": "0.3",
   "identity": "FM-1_94",
   "platform": "mvave",
   "options": {

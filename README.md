@@ -22,7 +22,7 @@ Der USB-Host-Teil stammt aus [felucca-bsp](https://github.com/hugelton/felucca-b
 | USB-Host einschalten, Computer-Erkennung (dann verweigert) | ✅ | ✅ | ✅ 0.1 |
 | Karte über einen Hub (Roland S-1, Behringer UMC204HD) | ✅ | – | ✅ 0.1 |
 | Zurück zu Computer-USB per Neustart (REC 2×) | – | – | ✅ 0.1 |
-| Zwei Hubs hintereinander (Hub + Z2 mit eigenem Hub), Hot-Plug | ✅ | – | ❌ 0.2 offen |
+| Bis zu vier Hub-Ebenen (Zwei-Chip-Hub + Z2 mit eigenem Hub), Hot-Plug | ✅ | – | ❌ 0.3 offen |
 | Ausgangspaar wählbar (1/2, 3/4 …, ALLE), Karte mit den meisten Kanälen | ✅ | ✅ | ❌ 0.2 offen |
 | FM-1 stumm, solange eine Karte spielt | – | – | ❌ 0.2 offen |
 | Lesbarere Bildschirme (Kontrast, Groß-/Kleinschreibung, Zeilenabstand) | – | ✅ | ❌ 0.2 offen |
@@ -34,7 +34,7 @@ Testplan: [docs/USB-HOST.md](docs/USB-HOST.md#testplan-am-gerät).
 
 | | |
 |---|---|
-| Firmware-Datei | [`dist/fm1-bt-usb-0.2.fwsc`](dist/fm1-bt-usb-0.2.fwsc) (0.1: `dist/fm1-bt-usb-0.1.fwsc`) |
+| Firmware-Datei | [`dist/fm1-bt-usb-0.3.fwsc`](dist/fm1-bt-usb-0.3.fwsc) (ältere in `dist/`) |
 | Bauen | `./fm1 build` (Docker, aus WSL) |
 | Tests | `./tests/run.sh` (DSP), `./tests/run_usbh_test.sh` (USB-Host-Modell) |
 | Flashen | foma-Webseite, Tab *Install* (Chrome/Edge) – [Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashen) |

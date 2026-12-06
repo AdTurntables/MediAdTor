@@ -530,11 +530,11 @@ static void draw_usb(void) {
     }
     if (u->hubs) {
       p = put_uint(b, u->hubs);
-      put(p, u->hubs == 1 ? " Hub gefunden" : " Hubs gefunden");
+      put(p, u->hubs == 1 ? " Hub-Chip gefunden" : " Hub-Chips gefunden");
       txt(8, 96, b, C_DIM);
     }
     if (st == UH_NOAUDIO) {
-      txt(8, 112, "(nur Full-Speed, max. 2 Hubs)", C_FAINT);
+      txt(8, 112, "(nur Full-Speed, max. 4 Hubs)", C_FAINT);
     }
     draw_output(150);
     return;

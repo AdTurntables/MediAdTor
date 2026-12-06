@@ -107,8 +107,8 @@ static struct {
 /* the hubs on the way to the card: a hub on the port and one behind it (two levels: a powered hub and the hub inside
  * an interface such as the Traktor Kontrol Z2). ports 0 = a free slot. parent / pport: where it sits (parent 0xFF:
  * on the FM-1's port). All full speed, so no transaction translator and no PRE: low speed devices are left out. */
-#define MAX_HUBS 4u
-#define HUB_LEVELS 2u
+#define MAX_HUBS 8u
+#define HUB_LEVELS 4u /* (big hubs are two hub chips in a row: such a hub and an interface's own hub make three) */
 static struct {
   uint8_t addr, mps, ports, parent, pport;
 } hubs[MAX_HUBS];

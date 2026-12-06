@@ -44,7 +44,7 @@ typedef struct {
   int ports, port_pow[8], port_en[8], c_conn[8], c_reset[8], port_dev[8];
   uint32_t set_cur, get_cur;
 } dev_t_;
-#define NDEV 5
+#define NDEV 7
 static dev_t_ dv[NDEV];
 static int root = -1, dflt = -1; /* device on the root port, device at address 0 */
 
@@ -723,23 +723,40 @@ int main(void) {
   CHECK(inf.state == MV_UH_RUN && inf.hubs == 2 && !strcmp(inf.name, "Late Z2"), "hub plugged into a hub: state %u hubs %u", inf.state, inf.hubs);
   printf("ok  an interface with its own hub plugged into a waiting hub\n");
 
-  /* 10. three hubs in a row: the card is out of reach (two levels), the page says hub */
+  /* 10. a big hub (two hub chips in a row) and an interface with its own hub: three levels, the card plays */
   reset_world();
-  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
-  dv[0].ports = 2;
-  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
-  dv[1].ports = 2;
-  dev_init(3, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
-  dv[3].ports = 2;
-  dev_init(2, K_CARD, cfga, sizeof CFG_A, "Deep Card");
-  dv[2].rates_ok[0] = 1;
-  dv[0].port_dev[1] = 1, dv[1].port_dev[1] = 3, dv[3].port_dev[1] = 2;
-  root = 0, card = 2;
+  for (int k = 0; k < 3; k++) {
+    dev_init(k, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+    dv[k].ports = 4;
+  }
+  dev_init(3, K_CARD, cfgc, sizeof CFG_C, "Z2 behind 3 hubs");
+  dv[3].uac2 = 1, dv[3].rates_ok[1] = 1, dv[3].rate = 48000;
+  dv[0].port_dev[4] = 1, dv[1].port_dev[3] = 2, dv[2].port_dev[1] = 3;
+  root = 0, card = 3;
   mv_usbh_enable(1);
-  run_task_ms(3000);
+  run_task_ms(4000);
   mv_usbh_info(&inf);
-  CHECK(inf.state == MV_UH_HUB && inf.hubs == 2, "three hubs: state %u hubs %u", inf.state, inf.hubs);
-  printf("ok  three hubs in a row: refused, the page shows the hub\n");
+  CHECK(inf.state == MV_UH_RUN && inf.hubs == 3, "three hubs: state %u hubs %u", inf.state, inf.hubs);
+  printf("ok  three hubs in a row (two-chip hub + the interface's hub)\n");
+
+  /* 11. five hubs in a row: out of reach (four levels), the page says hub */
+  reset_world();
+  for (int k = 0; k < 5; k++) {
+    dev_init(k, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+    dv[k].ports = 2;
+    if (k) {
+      dv[k - 1].port_dev[1] = k;
+    }
+  }
+  dev_init(5, K_CARD, cfga, sizeof CFG_A, "Deep Card");
+  dv[5].rates_ok[0] = 1;
+  dv[4].port_dev[1] = 5;
+  root = 0, card = 5;
+  mv_usbh_enable(1);
+  run_task_ms(5000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_HUB && inf.hubs == 4, "five hubs: state %u hubs %u", inf.state, inf.hubs);
+  printf("ok  five hubs in a row: refused, the page shows the hubs\n");
 
   printf("all usbh tests passed\n");
   return 0;
