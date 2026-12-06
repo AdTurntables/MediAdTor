@@ -80,6 +80,7 @@ static void sanitize(settings_t *s) {
   s->out_gain2 = s->out_gain2 < -48 ? -48 : s->out_gain2 > 12 ? 12
                                                               : s->out_gain2;
   s->sel_band = s->sel_band < EQ_BANDS ? s->sel_band : 0;
+  s->usb_pair = s->usb_pair < 8u || s->usb_pair == USB_PAIR_ALL ? s->usb_pair : 0;
 }
 void app_changed(void) {
   app.dirty = 1;
@@ -156,7 +157,7 @@ static const eq_set_t *profile_set(int p) {
 void app_load_profile(int p) {
   char nm[12];
   if (!profile_valid(p)) {
-    app_toast("PLATZ LEER");
+    app_toast("Platz ist leer");
     return;
   }
   app.s.work = *profile_set(p);
@@ -169,7 +170,7 @@ void app_load_profile(int p) {
 }
 void app_store_profile(int p) {
   if (p < PROFILE_CUSTOM || p >= PROFILE_COUNT) {
-    app_toast("WERKSPROFIL: NUR LESEN");
+    app_toast("Werksprofil: nur lesen");
     return;
   }
   if (p == PROFILE_CUSTOM) {
@@ -181,14 +182,14 @@ void app_store_profile(int p) {
   app.s.profile = (uint8_t)p;
   app.s.modified = 0;
   app_save_now();
-  app_toast(app.save_rc == 0 ? "GESPEICHERT" : "SPEICHERN FEHLGESCHLAGEN");
+  app_toast(app.save_rc == 0 ? "Gespeichert" : "Speichern fehlgeschlagen");
 }
 void app_factory_reset(void) {
   defaults(&app.s);
   app_apply(1);
   app_bt_set(app.s.bt_on);
   app_save_now();
-  app_toast("WERKSEINSTELLUNGEN");
+  app_toast("Werkseinstellungen");
 }
 
 /* ---- Bluetooth: the SDK runs the stack (pairing, A2DP, its own reconnection); we switch it and watch it */
@@ -207,7 +208,7 @@ void app_bt_restart(void) {
   }
   bt_want = 0;
   bt_restart_at = millis() + 1500;
-  app_toast("BT NEU START");
+  app_toast("Bluetooth startet neu");
 }
 static void bt_poll(void) {
 #if FOMA_BLUETOOTH
@@ -269,6 +270,7 @@ void setup(void) {
   src_sel = app.s.source;
 #if FOMA_HIRES_OUT
   usb_out_mode(app.s.usb_out);
+  usbh_output(app.s.usb_pair == USB_PAIR_ALL ? UH_ALL : app.s.usb_pair);
 #endif
   app.screen = SCR_MAIN;
   app.cursor[SCR_PROFILES] = app.s.profile;

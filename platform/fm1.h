@@ -208,7 +208,7 @@ void usb_out_mode(int mode);
 #endif
 
 /* ---- USB host to a USB sound card ("mvave"; the emulator only pretends): the port becomes the host of a class
- * compliant USB audio interface (UAC 1 or 2, full speed), directly or behind one powered hub, and plays the output
+ * compliant USB audio interface (UAC 1 or 2, full speed), directly or behind up to two hubs, and plays the output
  * there (USB_OUT_FIXED / _MASTER as for the recording). The FM-1 gives the port no 5 V: a powered hub, or an
  * adapter that feeds 5 V. Not saved: a restart (usbh_reboot) makes the port a computer's device again. From loop() */
 enum { UH_OFF, UH_WAIT, UH_ENUM, UH_HUB, UH_RUN, UH_NOAUDIO, UH_LOWSPEED, UH_PC };
@@ -219,11 +219,14 @@ typedef struct {
   uint32_t pkts, under, over, fbn, errs, fb_q16;
   uint16_t fill, target;
   int32_t ppm;
+  uint8_t hubs; /* hubs on the way */
 } usbh_info_t;
+#define UH_ALL (-1)
 void usbh_enable(int on);
 void usbh_reconnect(void);
 void usbh_info(usbh_info_t *i);
 void usbh_reboot(void);
+void usbh_output(int pair); /* the card's channel pair the sound goes to: 0 = 1/2, 1 = 3/4, ...; UH_ALL every pair */
 
 /* ---- settings: up to SETTINGS_MAX bytes that survive power-off (three 4 KiB flash sectors, less a header). Saving stalls the sound for
  * ~50 ms a sector:

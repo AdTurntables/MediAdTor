@@ -172,6 +172,26 @@ const int32_t *bt_audio_in(void) { return btin_on ? btin : 0; }
 static volatile int usb_mode;
 void usb_out_mode(int mode) { usb_mode = mode; }
 #endif
+/* while a sound card plays, the FM-1's own output (speaker, headphones) is silent: a fade over ~6 ms either way */
+static int32_t jack_g = 4096; /* Q12 */
+static void jack_mute(int32_t *q23, int mute) {
+  int32_t g = jack_g, target = mute ? 0 : 4096;
+  if (g == target) {
+    if (!g) {
+      for (unsigned i = 0; i < 2 * MV_BLOCK; i++) {
+        q23[i] = 0;
+      }
+    }
+    return;
+  }
+  for (unsigned i = 0; i < MV_BLOCK; i++) {
+    g += g < target ? 16 : -16;
+    g = g < 0 ? 0 : g > 4096 ? 4096 : g;
+    q23[2 * i] = (int32_t)(((int64_t)q23[2 * i] * g) >> 12);
+    q23[2 * i + 1] = (int32_t)(((int64_t)q23[2 * i + 1] * g) >> 12);
+  }
+  jack_g = g;
+}
 void mv_render(int32_t *q23) {
   static int32_t blk[2 * MV_BLOCK];
   int host = mv_usbh_active(); /* the port is a sound card's host: the library's USB audio stays untouched */
@@ -201,6 +221,7 @@ void mv_render(int32_t *q23) {
     if (usb_mode != USB_OUT_OFF) {
       mv_usbh_push(usb_mode == USB_OUT_FIXED ? blk : q23);
     }
+    jack_mute(q23, usb_mode != USB_OUT_OFF && mv_usbh_playing()); /* (USB level off: the card gets nothing, the jack plays) */
   } else if (usb_mode == USB_OUT_FIXED) {
     mv_usb_out(blk); /* the computer records the processed signal at a fixed level */
   } else if (usb_mode == USB_OUT_MASTER) {
@@ -216,6 +237,7 @@ void mv_render(int32_t *q23) {
   }
   if (host) {
     mv_usbh_push(q23);
+    jack_mute(q23, mv_usbh_playing());
   } else {
     mv_usb_out(q23);
   }
@@ -324,6 +346,7 @@ void mv_setup(void) {
 void usbh_enable(int on) { mv_usbh_enable(on); }
 void usbh_reconnect(void) { mv_usbh_reconnect(); }
 void usbh_reboot(void) { mv_reboot(); }
+void usbh_output(int pair) { mv_usbh_output(pair); }
 void usbh_info(usbh_info_t *o) {
   struct mv_usbh_info i;
   mv_usbh_info(&i);
@@ -333,7 +356,7 @@ void usbh_info(usbh_info_t *o) {
     o->name[k] = i.name[k];
   }
   o->pkts = i.pkts, o->under = i.under, o->over = i.over, o->fbn = i.fbn, o->errs = i.errs, o->fb_q16 = i.fb_q16;
-  o->fill = i.fill, o->target = i.target, o->ppm = i.ppm;
+  o->fill = i.fill, o->target = i.target, o->ppm = i.ppm, o->hubs = i.hubs;
 }
 
 void mv_loop(void) {

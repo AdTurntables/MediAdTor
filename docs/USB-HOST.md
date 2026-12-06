@@ -9,11 +9,17 @@
   Bibliothek nicht mehr auf. Ist ein Computer angeschlossen, wird der Host nicht eingeschaltet.
 - **Zurück** in den Geräte-Modus geht nur per Neustart (die Bibliothek kann den Controller nicht neu
   übernehmen): REC 2× auf der USB-Seite oder Aus/An.
-- **Aufzählung** (Steuer-Task in `mv_loop`): Root-Port-Reset, Deskriptoren, bei einem Hub dessen Ports
-  (eine Ebene, Hot-Plug per Abfrage), erstes Gerät mit Audio-Streaming-OUT gewinnt.
-- **Format-Wahl**: UAC1 und UAC2; 44,1 kHz bevorzugt, sonst 48 kHz; Stereo, 24 vor 16 Bit. UAC1 setzt die
+- **Aufzählung** (Steuer-Task in `mv_loop`): Root-Port-Reset, Deskriptoren, bei Hubs deren Ports (bis zu zwei
+  Ebenen, z. B. Hub mit Netzteil + der eingebaute Hub des Traktor Kontrol Z2; Hot-Plug per Abfrage aller Hub-Ports),
+  erstes Gerät mit Audio-Streaming-OUT gewinnt. Eine dritte Hub-Ebene wird nicht bedient.
+- **Format-Wahl**: UAC1 und UAC2; 44,1 kHz bevorzugt, sonst 48 kHz; die Einstellung mit den meisten Kanälen
+  (ab 0.2, damit alle Ausgänge wählbar sind), dann 24 vor 16 Bit. UAC1 setzt die
   Rate am Endpunkt, UAC2 an der Clock-Entity (Clock-Selector wird verfolgt). Mono-Karten bekommen L+R gemittelt,
-  zusätzliche Kanäle Stille – **das Signal liegt auf den ersten beiden Wiedergabekanälen**.
+  die übrigen Kanäle Stille. **Das Ausgangspaar ist wählbar** (1/2, 3/4 …, ALLE = auf jedem Paar), Standard 1/2;
+  ein Paar, das die Karte nicht hat, spielt auf 1/2.
+- **FM-1 stumm**: Solange eine Karte spielt, sind Lautsprecher und Kopfhörer des FM-1 stumm (6-ms-Blende);
+  fällt die Karte weg, spielt der FM-1 wieder selbst. Ausnahme: „USB-Pegel“ = aus (dann bekommt die Karte nichts).
+  „USB-Pegel“ (Einstellungen): „fest“ = ohne MASTER-Knopf, „wie Master“ = der MASTER-Knopf regelt die Karte.
 - **Streaming**: Iso-OUT auf Host-EP4, ein Paket pro 1-ms-Rahmen, bedient aus dem 10-kHz-Panel-Interrupt
   (jeder zweite Takt, RAM-Code ohne Flash-Aufrufe). Asynchrone Karten liefern Feedback auf EP3 (10.14/16.16).
 - **Takt**: 4-Punkt-Hermite-Resampler; ein PI-Regler hält den Ringpuffer bei 192 Frames (~4,4 ms)
@@ -67,6 +73,17 @@ Jeder Schritt startet erst mit „los“.
 
 Wenn etwas schiefgeht: Aus/An bringt immer den Geräte-Modus zurück. Startet der FM-1 nicht mehr:
 M-VAVE Workbench bzw. Tab *Rescue* (Originalfirmware).
+
+## Ergebnisse am Gerät
+
+- **0.1 (06.12.2026)**: geflasht über M-VAVE V15 (auf dem Gerät saß m-bootloader 2.4, den die Felucca-Firmware
+  AdTension nicht übergeht: mit M-Flasher `download-mode`, `backup`, `firmware FM-1_015.fwsc`). Bluetooth + Display ok,
+  PC erkennt USB-Audio + MIDI, Host wartet ohne Gerät, REC 2× startet neu. **Roland S-1 und Behringer UMC204HD über
+  Hub: erkannt und spielen.** Traktor Kontrol Z2: nicht erkannt (eingebauter Hub = zweite Hub-Ebene, in 0.1 nicht
+  bedient) → 0.2.
+- **0.2 prüfen**: Z2 über Hub (zeigt die Seite „KEIN AUDIO“ mit dem Namen, bietet der Z2 bei Full-Speed keinen Ton an);
+  Ausgangspaar beim UMC204HD (4 Ausgänge) und Z2 (OUT 1/2 Master, 3/4 Kopfhörer); FM-1 stumm, solange die Karte spielt;
+  Lesbarkeit.
 
 ## Offene Punkte (nur am Gerät klärbar)
 

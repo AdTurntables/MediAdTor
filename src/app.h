@@ -27,6 +27,7 @@ enum { LIM_OFF, LIM_0, LIM_05, LIM_1, LIM_3, LIM_COUNT };
 /* ---- what survives power-off (settings_save): only parameters, no audio */
 #define SETTINGS_MAGIC 0x53445442u /* "BTDS" */
 #define SETTINGS_VERSION 1u
+#define USB_PAIR_ALL 15u
 typedef struct {
   uint32_t magic, version;
   eq_set_t work;             /* the EQ as it is now */
@@ -37,7 +38,7 @@ typedef struct {
   uint8_t modified; /* work was changed since */
   uint8_t eq_on, bypass, bt_on, source, auto_headroom, limiter, usb_out, autosave;
   int8_t in_gain2, out_gain2; /* 0.5 dB */
-  uint8_t sel_band, rsv[3];
+  uint8_t sel_band, usb_pair, rsv[2]; /* usb_pair: the sound card's output pair 0.. (1/2, 3/4 ...), USB_PAIR_ALL */
 } settings_t;
 
 /* ---- the running state */

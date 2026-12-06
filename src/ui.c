@@ -13,24 +13,25 @@
  * The screen is sent row by row (~0.3 ms a row): only what changed is drawn, meters at ~12 Hz. */
 #include "app.h"
 
-#define C_BG RGB(6, 8, 12)
-#define C_BAR RGB(22, 26, 34)
-#define C_SEL RGB(34, 52, 74)
-#define C_GRID RGB(32, 38, 48)
-#define C_GRID0 RGB(76, 86, 100)
-#define C_DIM RGB(120, 128, 140)
+#define C_BG RGB(4, 6, 10)
+#define C_BAR RGB(26, 32, 44)
+#define C_SEL RGB(30, 62, 100)
+#define C_GRID RGB(36, 44, 56)
+#define C_GRID0 RGB(96, 108, 124)
+#define C_DIM RGB(176, 186, 200) /* labels and hints: light grey, readable */
+#define C_FAINT RGB(120, 130, 146)
 #define C_TXT WHITE
-#define C_ACC RGB(0, 190, 255)
-#define C_OK RGB(60, 220, 120)
-#define C_WARN RGB(255, 190, 0)
-#define C_BAD RGB(255, 70, 60)
+#define C_ACC RGB(80, 205, 255)
+#define C_OK RGB(80, 230, 130)
+#define C_WARN RGB(255, 200, 40)
+#define C_BAD RGB(255, 90, 80)
 static const uint16_t BAND_COL[EQ_BANDS] = {RGB(255, 110, 80), RGB(255, 200, 60), RGB(110, 230, 110), RGB(70, 190, 255), RGB(200, 120, 255)};
 
 #define HDR_H 20
 #define FOOT_Y 222
-#define ROW_H 16
-#define LIST_Y 24
-#define LIST_ROWS 12
+#define ROW_H 18
+#define LIST_Y 23
+#define LIST_ROWS 11
 
 static int full, body, status_key = -1, toast_shown;
 static uint32_t toast_drawn; /* the toast_until the footer shows */
@@ -90,7 +91,7 @@ static void txt_r(int xr, int y, const char *s, uint16_t c) { text(xr - text_wid
 static void area(int y0, int y1) { rect(0, y0, SCREEN_W, y1 - y0, C_BG); }
 
 /* ---- header and footer */
-static const char *const SCREEN_NAME[SCR_COUNT] = {"BT-USB BRUECKE", "EQUALIZER", "PROFILE", "EINSTELLUNGEN", "USB-SOUNDKARTE", "SYSTEM"};
+static const char *const SCREEN_NAME[SCR_COUNT] = {"BT-USB Bruecke", "Equalizer", "Profile", "Einstellungen", "USB-Soundkarte", "System"};
 static const char *bt_word(int st) {
   static const char *const W[] = {"BT AUS", "STARTET", "WARTET", "VERBUNDEN", "SPIELT"};
   return W[st];
@@ -99,25 +100,25 @@ static uint16_t bt_col(int st) {
   static const uint16_t C[] = {C_DIM, C_WARN, C_ACC, C_OK, C_OK};
   return C[st];
 }
-static void draw_header(void) {
+static void draw_header(void) { /* the page's name; right: BT, USB, bypass / EQ off as coloured words */
   rect(0, 0, SCREEN_W, HDR_H, C_BAR);
   txt(6, 2, SCREEN_NAME[app.screen], C_TXT);
   int x = SCREEN_W - 6;
-  if (app.s.bypass) {
-    txt_r(x, 2, "BYP", C_BAD);
-    x -= 32;
-  } else if (!app.s.eq_on) {
-    txt_r(x, 2, "EQ-", C_WARN);
+  txt_r(x, 2, "BT", bt_col(app.bt_state));
+  x -= 24;
+  if (app.uh.state != UH_OFF && app.uh.state != UH_PC) {
+    txt_r(x, 2, "USB", app.uh.state == UH_RUN ? C_OK : C_WARN);
     x -= 32;
   }
-  txt_r(x, 2, bt_word(app.bt_state), bt_col(app.bt_state));
-  if (app.uh.state != UH_OFF && app.uh.state != UH_PC) {
-    txt(150, 2, "USB", app.uh.state == UH_RUN ? C_OK : C_WARN);
+  if (app.s.bypass) {
+    txt_r(x, 2, "BYP", C_BAD);
+  } else if (!app.s.eq_on) {
+    txt_r(x, 2, "EQ-", C_WARN);
   }
 }
 static const char *const HINT[SCR_COUNT] = {
-    "EDIT:EQ  FX:PROFIL  GLO:SETUP", "K1 F  K2 G  K3 Q  K4 TYP  SEL", "SEL LADEN   SAVE SPEICHERN",
-    "SEL WAEHLEN   K1 WERT", "SEL AN/NEU   REC 2x NEUSTART", "REC NULLEN   GLO ZURUECK"};
+    "EDIT EQ   FX Profile  GLO Menue", "K1 Freq K2 Gain K3 Q K4 Typ", "SEL laden   SAVE speichern",
+    "SEL waehlen    K1 aendern", "K1 Ausgang SEL an REC2x Ende", "REC Zaehler 0  GLO zurueck"};
 static void draw_footer(void) {
   rect(0, FOOT_Y, SCREEN_W, SCREEN_H - FOOT_Y, C_BAR);
   toast_shown = (int32_t)(app.toast_until - millis()) > 0;
@@ -126,6 +127,10 @@ static void draw_footer(void) {
     txt((SCREEN_W - text_width(app.toast, FONT_SMALL)) / 2, FOOT_Y + 1, app.toast, C_ACC);
   } else {
     txt(4, FOOT_Y + 1, HINT[app.screen], C_DIM);
+    if (app.screen == SCR_USB && app.uh.state != UH_OFF && app.uh.state != UH_PC) { /* on: SEL connects anew */
+      rect(4, FOOT_Y, SCREEN_W - 4, SCREEN_H - FOOT_Y, C_BAR);
+      txt(4, FOOT_Y + 1, "K1 Ausgang SEL neu REC2x Ende", C_DIM);
+    }
   }
 }
 
@@ -149,9 +154,9 @@ static void bar(int y, int32_t d10) {
 static void draw_meters(void) {
   char b[32], *p;
   area(158, 214);
-  txt(4, 158, "IN", C_DIM);
+  txt(4, 158, "In", C_DIM);
   bar(162, app.m_in[0]);
-  txt(4, 176, "OUT", C_DIM);
+  txt(4, 176, "Out", C_DIM);
   bar(180, app.m_out[0]);
   p = put(b, "GR ");
   fmt_db10(p, app.gr10);
@@ -159,7 +164,7 @@ static void draw_meters(void) {
   if ((int32_t)(app.clip_until - millis()) > 0) {
     txt(96, 196, "CLIP", C_BAD);
   }
-  p = put(b, "VOL ");
+  p = put(b, "Vol ");
   p = put_uint(p, master_knob() * 100u / 1023u);
   put(p, "%");
   txt_r(236, 196, b, C_DIM);
@@ -170,24 +175,25 @@ static void draw_home(void) {
   int st = app.bt_state;
   text(8, 26, bt_word(st), bt_col(st), FONT_BIG);
   if (st == BTS_OFF) {
-    txt(8, 60, "Bluetooth aus: GLO > Bluetooth", C_DIM);
+    txt(8, 60, "Bluetooth ist aus:", C_DIM);
+    txt(8, 76, "GLO > Bluetooth > An", C_DIM);
   } else if (st == BTS_STARTING) {
     txt(8, 60, "Funk startet ...", C_DIM);
   } else if (st == BTS_WAITING) {
-    txt(8, 60, "Koppeln: am Handy suchen nach", C_DIM);
-    txt(8, 76, "\"FM1 Community\" (SDK-Name)", C_ACC);
+    txt(8, 60, "Am Handy koppeln mit", C_DIM);
+    txt(8, 76, "\"FM1 Community\"", C_ACC);
   } else {
-    txt(8, 60, st == BTS_PLAYING ? "Audio laeuft" : "Verbunden, keine Wiedergabe", C_TXT);
-    txt(8, 76, "SBC 44.1kHz 16bit Stereo", C_DIM);
+    txt(8, 60, st == BTS_PLAYING ? "Musik laeuft" : "Verbunden, keine Musik", C_TXT);
+    txt(8, 76, "SBC 44,1 kHz 16 Bit Stereo", C_DIM);
   }
-  txt(8, 96, "PROFIL", C_DIM);
+  txt(8, 96, "Profil", C_DIM);
   profile_name(app.s.profile, nm);
   p = put(b, nm);
   if (app.s.modified) {
     put(p, "*");
   }
   text(8, 112, b, app.s.bypass ? C_DIM : C_ACC, FONT_BIG);
-  p = put(b, app.s.bypass ? "BYPASS" : app.s.eq_on ? "EQ AN" : "EQ AUS");
+  p = put(b, app.s.bypass ? "Bypass" : app.s.eq_on ? "EQ an" : "EQ aus");
   if (!app.s.bypass && app.headroom2) {
     p = put(p, "  HR ");
     fmt_db2(p, -app.headroom2);
@@ -196,7 +202,7 @@ static void draw_home(void) {
     }
   }
   if (!app.s.bypass) {
-    static const char *const L[LIM_COUNT] = {"  LIM AUS", "  LIM 0.0", "  LIM -0.5", "  LIM -1.0", "  LIM -3.0"};
+    static const char *const L[LIM_COUNT] = {"  Lim aus", "  Lim 0.0", "  Lim -0.5", "  Lim -1.0", "  Lim -3.0"};
     put(p, L[app.s.limiter]);
   }
   txt(8, 142, b, C_DIM);
@@ -262,9 +268,9 @@ static void draw_band(void) {
   put(p, BAND_NAME[k]);
   txt(20, 145, b, C_TXT);
   txt_r(200, 145, TYPE_NAME[bd->type], C_DIM);
-  txt_r(236, 145, bd->on ? "AN" : "AUS", bd->on ? C_OK : C_BAD);
-  txt(4, 164, "FREQ K1", C_DIM);
-  txt(72, 164, "GAIN K2", C_DIM);
+  txt_r(236, 145, bd->on ? "an" : "aus", bd->on ? C_OK : C_BAD);
+  txt(4, 164, "Freq K1", C_DIM);
+  txt(72, 164, "Gain K2", C_DIM);
   txt(168, 164, "Q K3", C_DIM);
   uint16_t vc = bd->on ? C_TXT : C_DIM;
   fmt_hz(b, bd->freq);
@@ -283,9 +289,12 @@ static void draw_band(void) {
 static void list_row(int r, int sel, const char *left, uint16_t lc, const char *right, uint16_t rc) {
   int y = LIST_Y + r * ROW_H;
   rect(0, y, SCREEN_W, ROW_H, sel ? C_SEL : C_BG);
-  txt(6, y, left, lc);
+  if (sel) {
+    rect(0, y, 3, ROW_H, C_ACC);
+  }
+  txt(8, y + 1, left, sel && lc == C_TXT ? WHITE : lc);
   if (right) {
-    txt_r(234, y, right, rc);
+    txt_r(234, y + 1, right, rc);
   }
 }
 static int list_top(int cursor, int n) {
@@ -311,37 +320,37 @@ static void draw_profiles(void) {
     if (i == app.s.profile && app.s.modified) {
       put(p, "*");
     }
-    const char *tag = i < FACTORY_COUNT ? "WERK" : profile_valid(i) ? 0
+    const char *tag = i < FACTORY_COUNT ? "Werk" : profile_valid(i) ? 0
                                                                      : "(leer)";
-    list_row(r, i == c, nm, profile_valid(i) ? (i == app.s.profile ? C_ACC : C_TXT) : C_DIM, tag, C_DIM);
+    list_row(r, i == c, nm, profile_valid(i) ? (i == app.s.profile ? C_ACC : C_TXT) : C_FAINT, tag, C_DIM);
   }
 }
 
 enum { ST_BT, ST_BTRESTART, ST_USBHOST, ST_SOURCE, ST_IN, ST_OUT, ST_HEADROOM, ST_LIMITER, ST_EQ, ST_USB, ST_AUTOSAVE, ST_SAVE, ST_RESET, ST_INFO, ST_COUNT };
 static const char *const ST_LABEL[ST_COUNT] = {"Bluetooth",    "BT neu starten", "USB-Soundkarte", "Quelle",         "Eingangsgain",   "Ausgangsgain",
-                                               "Auto-Headroom", "Limiter",        "Equalizer",      "USB-Ausgang",   "Auto-Speichern",
+                                               "Auto-Headroom", "Limiter",        "Equalizer",      "USB-Pegel",     "Auto-Speichern",
                                                "Jetzt speichern", "Werkseinstell.", "Systeminfo"};
 static void setting_value(int i, char *b) {
   static const char *const SRC[SRC_COUNT] = {"BT", "USB", "BT+USB"};
-  static const char *const LIM[LIM_COUNT] = {"AUS", "0.0 dBFS", "-0.5 dBFS", "-1.0 dBFS", "-3.0 dBFS"};
-  static const char *const USB[3] = {"FEST", "NACH MASTER", "AUS"};
+  static const char *const LIM[LIM_COUNT] = {"aus", "0.0 dBFS", "-0.5 dBFS", "-1.0 dBFS", "-3.0 dBFS"};
+  static const char *const USB[3] = {"fest", "wie Master", "aus"};
   const settings_t *s = &app.s;
   b[0] = 0;
   switch (i) {
-  case ST_BT: put(b, s->bt_on ? "AN" : "AUS"); break;
+  case ST_BT: put(b, s->bt_on ? "an" : "aus"); break;
   case ST_SOURCE: put(b, SRC[s->source]); break;
   case ST_IN:
   case ST_OUT: break;
-  case ST_HEADROOM: put(b, s->auto_headroom ? "AN" : "AUS"); break;
+  case ST_HEADROOM: put(b, s->auto_headroom ? "an" : "aus"); break;
   case ST_LIMITER: put(b, LIM[s->limiter]); break;
-  case ST_EQ: put(b, s->eq_on ? "AN" : "AUS"); break;
+  case ST_EQ: put(b, s->eq_on ? "an" : "aus"); break;
   case ST_USB: put(b, USB[s->usb_out]); break;
-  case ST_AUTOSAVE: put(b, s->autosave ? "AN" : "AUS"); break;
-  case ST_RESET: put(b, app.confirm ? "SEL = JA" : "[SEL 2x]"); break;
+  case ST_AUTOSAVE: put(b, s->autosave ? "an" : "aus"); break;
+  case ST_RESET: put(b, app.confirm ? "SEL = ja" : "SEL 2x"); break;
   case ST_USBHOST:
   case ST_BTRESTART:
   case ST_SAVE:
-  case ST_INFO: put(b, "[SEL]"); break;
+  case ST_INFO: put(b, ">"); break;
   }
   if (i == ST_IN || i == ST_OUT) {
     char *p = b;
@@ -368,7 +377,7 @@ static void draw_settings(void) {
 
 static void info_line(int y, const char *k, const char *v) {
   txt(6, y, k, C_DIM);
-  txt(104, y, v, C_TXT);
+  txt(108, y, v, C_TXT);
 }
 static void draw_info(void) {
   char b[40], *p;
@@ -416,7 +425,7 @@ static void draw_info(void) {
   p = put_uint(b, as.blocks);
   p = put(p, " / ");
   put_uint(p, as.overruns);
-  info_line(120, "Bloecke/Over", b);
+  info_line(120, "Bloecke/Ueb.", b);
   p = put_uint(b, app.bt_connects);
   p = put(p, " / ");
   put_uint(p, app.bt_drops);
@@ -439,75 +448,153 @@ static void draw_info(void) {
 }
 
 /* ---- USB-SOUNDKARTE: the port as the host of a USB audio interface */
-static const char *uh_word(int st) {
-  static const char *const W[] = {"AUS", "WARTET AUF GERAET", "VERBINDE ...", "HUB: KEINE KARTE", "SPIELT",
-                                  "KEIN AUDIO-AUSGANG", "LOW-SPEED: NEIN", "COMPUTER AM USB"};
+static const char *uh_big(int st) {
+  static const char *const W[] = {"AUS", "WARTET", "VERBINDE", "NUR HUB", "SPIELT", "KEIN AUDIO", "LOW-SPEED", "COMPUTER"};
   return st >= 0 && st <= UH_PC ? W[st] : "?";
+}
+static int usb_pairs(void) { /* the pairs to choose from: the card's, or 8 while none plays */
+  int n = app.uh.state == UH_RUN && app.uh.ch ? app.uh.ch / 2 : 8;
+  return n < 1 ? 1 : n;
+}
+static char *put_pair(char *b, int pair) {
+  if (pair == USB_PAIR_ALL) {
+    return put(b, "ALLE");
+  }
+  b = put_uint(b, (uint32_t)pair * 2u + 1u);
+  b = put(b, "/");
+  return put_uint(b, (uint32_t)pair * 2u + 2u);
+}
+static void usb_output_set(int pair) {
+  app.s.usb_pair = (uint8_t)pair;
+  usbh_output(pair == USB_PAIR_ALL ? UH_ALL : pair);
+  app_changed();
+  body = 1;
+}
+static void usb_output_step(int dir) { /* 1/2, 3/4, ... ALLE, round */
+  int n = usb_pairs(), cur = app.s.usb_pair == USB_PAIR_ALL ? n : app.s.usb_pair;
+  cur = cur > n ? 0 : cur;
+  cur = (cur + n + 1 + (dir > 0 ? 1 : -1)) % (n + 1);
+  usb_output_set(cur == n ? USB_PAIR_ALL : cur);
+}
+static void draw_output(int y) { /* "Ausgang" and the pair, big */
+  char b[24];
+  const usbh_info_t *u = &app.uh;
+  int run = u->state == UH_RUN, pair = app.s.usb_pair;
+  txt(8, y, "Ausgang", C_DIM);
+  if (run && u->ch <= 2) {
+    text(8, y + 16, u->ch == 1 ? "MONO" : "1/2", C_ACC, FONT_BIG);
+    txt(96, y + 24, "(nur ein Paar)", C_DIM);
+    return;
+  }
+  if (run && pair != USB_PAIR_ALL && pair * 2 >= u->ch) {
+    pair = 0; /* (what usbh.c plays: the card has no such pair) */
+  }
+  put_pair(b, pair);
+  text(8, y + 16, b, C_ACC, FONT_BIG);
+  if (run) {
+    char *p = put(b, "von ");
+    p = put_uint(p, u->ch);
+    put(p, " Kanaelen");
+    txt(96, y + 24, b, C_DIM);
+  } else {
+    txt(96, y + 24, "K1 / SELECT", C_DIM);
+  }
 }
 static void draw_usb(void) {
   char b[40], *p;
   const usbh_info_t *u = &app.uh;
+  int st = u->state;
   area(HDR_H, FOOT_Y);
-  text(8, 24, uh_word(u->state), u->state == UH_RUN ? C_OK : u->state == UH_OFF ? C_DIM : C_WARN, FONT_SMALL);
-  if (u->state == UH_OFF || u->state == UH_PC) {
-    txt(8, 48, "SEL: USB-Host einschalten", C_ACC);
-    txt(8, 72, "Vorher Computer abziehen.", C_DIM);
-    txt(8, 88, "Soundkarte ueber Hub mit", C_DIM);
-    txt(8, 104, "Netzteil (oder Adapter mit", C_DIM);
-    txt(8, 120, "5V-Einspeisung): FM-1 gibt", C_DIM);
-    txt(8, 136, "selbst keine 5V aus.", C_DIM);
-    txt(8, 160, "Zurueck zu Computer-USB:", C_DIM);
-    txt(8, 176, "REC 2x (Neustart) / Aus-An", C_DIM);
+  text(8, 24, uh_big(st), st == UH_RUN ? C_OK : st == UH_OFF ? C_DIM : st == UH_WAIT || st == UH_ENUM || st == UH_HUB ? C_WARN : C_BAD,
+       FONT_BIG);
+  if (st == UH_OFF || st == UH_PC) {
+    txt(8, 60, st == UH_PC ? "Erst den Computer abziehen," : "SEL: USB-Host einschalten", C_ACC);
+    if (st == UH_PC) {
+      txt(8, 76, "dann SEL.", C_ACC);
+    }
+    txt(8, 96, "Soundkarte an einen Hub", C_DIM);
+    txt(8, 112, "mit Netzteil (der FM-1", C_DIM);
+    txt(8, 128, "liefert keine 5 V).", C_DIM);
+    draw_output(150);
+    txt(8, 200, "Zurueck: REC 2x (Neustart)", C_FAINT);
     return;
   }
-  info_line(44, "Geraet", u->name[0] ? u->name : "-");
-  if (u->rate) {
-    p = put_uint(b, u->rate / 1000);
-    p = put(p, ".");
-    p = put_uint(p, u->rate / 100 % 10);
-    p = put(p, "k ");
-    p = put_uint(p, u->bits);
-    p = put(p, "bit ");
-    p = put_uint(p, u->ch);
-    put(p, u->uac == 2 ? "ch UAC2" : "ch UAC1");
-    info_line(60, "Format", b);
-    static const char *const SY[4] = {"-", "asynchron", "adaptiv", "synchron"};
-    p = put(b, SY[u->sync & 3]);
-    put(p, u->feedback ? " +FB" : "");
-    info_line(76, "Takt", b);
+  if (st != UH_RUN) {
+    static const char *const WHY[] = {"", "Soundkarte / Hub anstecken", "Geraet wird eingerichtet", "Karte am Hub anstecken", "",
+                                      "hat keinen Audio-Ausgang", "Geraet zu langsam (1,5M)", ""};
+    if (u->name[0] && (st == UH_NOAUDIO || st == UH_ENUM)) {
+      txt(8, 60, u->name, C_TXT);
+      txt(8, 76, WHY[st], C_DIM);
+    } else {
+      txt(8, 60, WHY[st], C_DIM);
+    }
+    if (u->hubs) {
+      p = put_uint(b, u->hubs);
+      put(p, u->hubs == 1 ? " Hub gefunden" : " Hubs gefunden");
+      txt(8, 96, b, C_DIM);
+    }
+    if (st == UH_NOAUDIO) {
+      txt(8, 112, "(nur Full-Speed, max. 2 Hubs)", C_FAINT);
+    }
+    draw_output(150);
+    return;
   }
-  p = put_uint(b, u->fill);
-  p = put(p, " / ");
+  txt(8, 58, u->name[0] ? u->name : "USB-Audio", C_TXT);
+  p = put_uint(b, u->rate / 1000);
+  if (u->rate % 1000) {
+    p = put(p, ",");
+    p = put_uint(p, u->rate / 100 % 10);
+  }
+  p = put(p, " kHz  ");
+  p = put_uint(p, u->bits);
+  p = put(p, " Bit  UAC");
+  put_uint(p, u->uac);
+  txt(8, 74, b, C_DIM);
+  draw_output(94);
+  /* the health of the stream: what to read out when something is wrong */
+  p = put(b, "Puffer ");
+  p = put_uint(p, u->fill);
+  p = put(p, "/");
   p = put_uint(p, u->target);
-  put(p, " Fr.");
-  info_line(92, "Puffer", b);
-  p = put(b, u->ppm < 0 ? "-" : "+");
+  p = put(p, "  ");
+  p = put(p, u->ppm < 0 ? "-" : "+");
   p = put_uint(p, (uint32_t)(u->ppm < 0 ? -u->ppm : u->ppm));
   put(p, " ppm");
-  info_line(108, "Nachregelung", b);
-  put_uint(b, u->pkts);
-  info_line(124, "Pakete", b);
-  p = put_uint(b, u->under);
+  txt(8, 146, b, C_DIM);
+  p = put(b, "Pakete ");
+  put_uint(p, u->pkts);
+  txt(8, 164, b, C_DIM);
+  p = put(b, "Aussetzer ");
+  p = put_uint(p, u->under);
   p = put(p, " / ");
   put_uint(p, u->over);
-  info_line(140, "Unter/Ueberl.", b);
-  p = put_uint(b, u->fbn);
-  p = put(p, " / Err ");
-  p = put_uint(p, u->errs);
-  p = put(p, " / V");
-  put_uint(p, u->variant);
-  info_line(156, "Feedback", b);
-  txt(8, 180, "SEL: neu verbinden", C_DIM);
-  txt(8, 196, "REC 2x: Neustart/Computer", C_DIM);
+  txt(8, 182, b, u->under > 2 || u->over ? C_WARN : C_DIM);
+  static const char *const SY[4] = {"-", "asynchron", "adaptiv", "synchron"};
+  p = put(b, SY[u->sync & 3]);
+  if (u->feedback) {
+    p = put(p, " FB ");
+    p = put_uint(p, u->fbn);
+  }
+  p = put(p, " V");
+  p = put_uint(p, u->variant);
+  if (u->hubs) {
+    p = put(p, " H");
+    put_uint(p, u->hubs);
+  }
+  txt(8, 200, b, C_FAINT);
 }
-static void usb_input(void) {
+static void usb_input(int sel, int alg) {
+  int d = encoder(ENC_KNOB1) + sel + alg + button_pressed(BTN_OCT_UP) - button_pressed(BTN_OCT_DOWN);
+  if (d) {
+    usb_output_step(d);
+  }
   if (button_pressed(BTN_SEL)) {
     if (app.uh.state == UH_OFF || app.uh.state == UH_PC) {
       usbh_enable(1);
-      app_toast("USB-HOST AN");
+      app_toast("USB-Host an");
     } else {
       usbh_reconnect();
-      app_toast("NEU VERBINDEN");
+      app_toast("Neu verbinden");
     }
     app.uh_at = 0;
     body = 1;
@@ -520,7 +607,7 @@ static void usb_input(void) {
       usbh_reboot();
     } else {
       app.confirm = 1;
-      app_toast("NOCHMAL REC: NEUSTART");
+      app_toast("Nochmal REC: Neustart");
     }
   }
 }
@@ -609,7 +696,7 @@ static void setting_select(int i) {
   case ST_BTRESTART: app_bt_restart(); break;
   case ST_SAVE:
     app_save_now();
-    app_toast(app.save_rc == 0 ? "GESPEICHERT" : "SPEICHERN FEHLGESCHLAGEN");
+    app_toast(app.save_rc == 0 ? "Gespeichert" : "Speichern fehlgeschlagen");
     break;
   case ST_RESET:
     if (app.confirm) {
@@ -617,7 +704,7 @@ static void setting_select(int i) {
       app_factory_reset();
     } else {
       app.confirm = 1;
-      app_toast("NOCHMAL SEL: ZURUECKSETZEN");
+      app_toast("Nochmal SEL: zuruecksetzen");
     }
     break;
   case ST_INFO: go(SCR_INFO); return;
@@ -654,16 +741,14 @@ void ui_input(void) {
     app.s.bypass ^= 1;
     app_apply(1);
     app_changed();
-    app_toast(app.s.bypass ? "BYPASS: UNBEARBEITET" : "DSP AN");
+    app_toast(app.s.bypass ? "Bypass: unbearbeitet" : "DSP an");
     full = 1;
   }
-  if (scr == SCR_USB) {
-    usb_input();
-  } else if (button_pressed(BTN_REC)) {
+  if (scr != SCR_USB && button_pressed(BTN_REC)) {
     aload.us_max = 0, aload.us_sum = 0, aload.us_n = 0, aload.bt_missing = 0;
     app.clips = 0, app.bt_drops = 0, app.bt_connects = app.bt_state >= BTS_CONNECTED;
     dsp.lim_min = Q28_ONE;
-    app_toast("ZAEHLER ZURUECKGESETZT");
+    app_toast("Zaehler zurueckgesetzt");
   }
   int pr = encoder(ENC_PRESETS);
   if (pr) {
@@ -673,7 +758,9 @@ void ui_input(void) {
   }
   scr = app.screen;
   int sel = encoder(ENC_SELECT), alg = encoder(ENC_ALGORITHM);
-  if (scr == SCR_EQ) {
+  if (scr == SCR_USB) {
+    usb_input(sel, alg);
+  } else if (scr == SCR_EQ) {
     int k = app.s.sel_band, mv = sel + alg + button_pressed(BTN_OCT_UP) - button_pressed(BTN_OCT_DOWN);
     if (mv) {
       k = (k + EQ_BANDS * 4 + (mv > 0 ? 1 : -1)) % EQ_BANDS;
@@ -728,7 +815,7 @@ void ui_input(void) {
   }
   if (button_pressed(BTN_SAVE) && scr != SCR_PROFILES) {
     app_save_now();
-    app_toast(app.save_rc == 0 ? "ALLES GESPEICHERT" : "SPEICHERN FEHLGESCHLAGEN");
+    app_toast(app.save_rc == 0 ? "Alles gespeichert" : "Speichern fehlgeschlagen");
   }
   /* LEDs: PLAY = the DSP works, the screen's button, keys 1..5 = the bands that are on */
   led_button(BTN_PLAY, !app.s.bypass);
@@ -764,7 +851,7 @@ static void meters_update(void) {
 
 void ui_draw(void) {
   uint32_t now = millis();
-  int key = app.bt_state | app.s.bypass << 4 | app.s.eq_on << 5 | app.screen << 6 | app.uh.state << 10;
+  int key = app.bt_state | app.s.bypass << 4 | app.s.eq_on << 5 | app.screen << 6 | app.uh.state << 10 | app.s.usb_pair << 14;
   if (now - meter_at >= 80) {
     meter_at = now;
     meters_update();

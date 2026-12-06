@@ -141,14 +141,32 @@ uint32_t master_knob(void) { return web_master_v; }
 uint32_t battery_raw(void) { return 0; }
 #if FOMA_HIRES_OUT
 void usb_out_mode(int mode) { (void)mode; }
+/* the emulator pretends: after SEL it waits 2 s, then a four-channel card behind two hubs plays */
 static int web_uh;
-void usbh_enable(int on) { web_uh = on ? UH_WAIT : UH_OFF; }
-void usbh_reconnect(void) {}
+static uint32_t web_uh_at;
+void usbh_enable(int on) {
+  web_uh = on ? UH_WAIT : UH_OFF;
+  web_uh_at = millis();
+}
+void usbh_reconnect(void) { usbh_enable(1); }
 void usbh_info(usbh_info_t *i) {
+  static const char NAME[] = "Emulator 4-Kanal";
   *i = (usbh_info_t){0};
+  if (web_uh == UH_WAIT && millis() - web_uh_at > 2000u) {
+    web_uh = UH_RUN;
+  }
   i->state = (uint8_t)web_uh;
+  if (web_uh == UH_RUN) {
+    uint32_t t = millis() - web_uh_at - 2000u;
+    for (unsigned k = 0; k < sizeof NAME; k++) {
+      i->name[k] = NAME[k];
+    }
+    i->uac = 2, i->bits = 24, i->ch = 4, i->sync = 1, i->feedback = 1, i->rate = 48000, i->hubs = 2;
+    i->pkts = t, i->fbn = t / 8, i->fill = 192, i->target = 192, i->ppm = 37;
+  }
 }
 void usbh_reboot(void) { web_uh = UH_OFF; }
+void usbh_output(int pair) { (void)pair; }
 #endif
 static uint32_t web_blocks;
 void audio_stats(audio_stats_t *s) { *s = (audio_stats_t){0}; s->blocks = web_blocks; }

@@ -59,12 +59,16 @@ struct mv_usbh_info {
   uint32_t pkts, under, over, fbn, errs, fb_q16;
   uint16_t fill, target; /* frames */
   int32_t ppm;           /* the resampler's correction */
+  uint8_t hubs;          /* hubs found on the way (0..2) */
 };
+#define MV_UH_ALL 0xFFu
 void mv_usbh_enable(int on); /* control task: 1 makes the port a host (once; back only by a restart) */
 void mv_usbh_reconnect(void);
 int mv_usbh_active(void);
 void mv_usbh_task(void); /* control task, every pass */
 void mv_usbh_info(struct mv_usbh_info *i);
+int mv_usbh_playing(void);    /* a card is set up and streams: the FM-1's own output stays silent */
+void mv_usbh_output(int pair); /* the channel pair: 0 = 1/2, 1 = 3/4, ...; -1 every pair */
 void mv_usbh_push(const int32_t *q23); /* audio ISR: a block, L R, Q23 */
 void mv_usbh_isr(void);                /* the panel interrupt (10 kHz), RAM code */
 void mv_reboot(void);

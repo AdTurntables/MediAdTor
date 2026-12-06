@@ -81,12 +81,13 @@ static uint8_t nalts;
 
 static struct {
   uint8_t want, on, state, tried, seen, line_idle, answered;
-  uint8_t next_addr, dev, hub_addr, hub_mps, hub_ports, hub_poll_port;
+  uint8_t next_addr, dev, poll_h, poll_p;
   uint8_t ac_iface;
   volatile uint8_t run, fault, primed, variant;
+  volatile uint8_t pair; /* the channel pair the output goes to (0: 1/2, 1: 3/4, ...), MV_UH_ALL: every pair */
   /* the stream */
   uint8_t ep, interval, fb_ep, fb_interval, ch, sub, bits, uac2, sync, nmax, fsz;
-  uint32_t rate, retry_ms, t_ms, hub_poll_ms;
+  uint32_t rate, retry_ms, t_ms, poll_ms;
   /* the ISR */
   uint8_t div, idle, last_frame, tog, stuck;
   uint32_t out_acc, out_q16;       /* frames a millisecond, Q16: nominal */
@@ -102,6 +103,15 @@ static struct {
   int32_t ppm;
   char name[32];
 } uh;
+
+/* the hubs on the way to the card: a hub on the port and one behind it (two levels: a powered hub and the hub inside
+ * an interface such as the Traktor Kontrol Z2). ports 0 = a free slot. parent / pport: where it sits (parent 0xFF:
+ * on the FM-1's port). All full speed, so no transaction translator and no PRE: low speed devices are left out. */
+#define MAX_HUBS 4u
+#define HUB_LEVELS 2u
+static struct {
+  uint8_t addr, mps, ports, parent, pport;
+} hubs[MAX_HUBS];
 
 /* the panel interrupt reads uh.* and the ring; these few are all the control task changes while it runs */
 static FM1_AUDIO_CODE void publish(void) { CSYNC(); }
@@ -377,8 +387,8 @@ static int rate_ok(const alt_t *a, uint32_t r) {
   }
   return 0;
 }
-static int alt_score(const alt_t *a) { /* stereo first, then 24 bit, then 16, then the rest */
-  int s = a->ch == 2u ? 100 : a->ch > 2u ? 50 : 20;
+static int alt_score(const alt_t *a) { /* the most channels (the outputs to choose from), then 24 bit, then 16 */
+  int s = (a->ch > 16u ? 16 : a->ch) * 16;
   s += a->sub == 3u ? 10 : a->sub == 2u ? 8 : 5;
   return s;
 }
@@ -473,14 +483,21 @@ static void name_read(uint8_t addr, uint8_t mps, uint8_t iprod) {
   uh.name[n] = 0;
 }
 
-static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval);
+static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uint8_t depth, uint8_t parent, uint8_t pport);
 
 /* the device at address 0 (just reset): an address, its configuration, and if it plays audio the stream's setup.
- * 1 = a card set up, 0 = no (a hub below depth 0, a device that fails, one without audio out) */
-static int probe(uint8_t depth) {
-  uint8_t d[18], mps, cls, addr = uh.next_addr++;
+ * depth: hubs above it; parent / pport: the hub and port it is on (0xFF: the FM-1's port).
+ * 1 = a card set up, 0 = no (a hub too deep, a device that fails, one without audio out) */
+static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
+  uint8_t d[18], mps, cls, addr;
   uint32_t total;
-  int r = ctl_in(0, 0x80, 6, 0x0100, 0, 8, d, 8);
+  int r;
+  if (uh.next_addr > 120u) { /* addresses used up by hot-plugging: start over from the port */
+    uh.fault = 1;
+    return 0;
+  }
+  addr = uh.next_addr++;
+  r = ctl_in(0, 0x80, 6, 0x0100, 0, 8, d, 8);
   if (r < 8) {
     return 0;
   }
@@ -510,12 +527,13 @@ static int probe(uint8_t depth) {
     total = (uint32_t)r;
   }
   if (cls == 9u) { /* a hub */
-    if (depth) {
+    if (depth >= HUB_LEVELS) {
       return 0;
     }
     uh.state = MV_UH_HUB;
-    return hub_probe(addr, mps, cfgd[5]);
+    return hub_probe(addr, mps, cfgd[5], depth, parent, pport);
   }
+  name_read(addr, mps, d[15]); /* (also for a device without audio: the page says which one it was) */
   parse_audio(cfgd, total);
   if (!nalts) {
     return 0;
@@ -523,7 +541,6 @@ static int probe(uint8_t depth) {
   if (ctl_in(addr, 0x00, 9, cfgd[5], 0, 0, 0, mps) < 0) { /* SET_CONFIGURATION */
     return 0;
   }
-  name_read(addr, mps, d[15]);
   if (!pick_and_set(addr, mps)) {
     return 0;
   }
@@ -531,9 +548,41 @@ static int probe(uint8_t depth) {
   return 1;
 }
 
-static int hub_port_probe(uint8_t p, uint32_t st) {
-  uint8_t b[4], addr = uh.hub_addr, mps = uh.hub_mps;
+static void hub_drop(uint8_t h) { /* a hub gone: it and every hub behind it */
+  hubs[h].ports = 0;
+  for (uint8_t k = 0; k < MAX_HUBS; k++) {
+    if (hubs[k].ports && hubs[k].parent == h) {
+      hub_drop(k);
+    }
+  }
+}
+static void hub_drop_port(uint8_t h, uint8_t p) { /* what was on port p of hub h (it is probed anew) */
+  for (uint8_t k = 0; k < MAX_HUBS; k++) {
+    if (hubs[k].ports && hubs[k].parent == h && hubs[k].pport == p) {
+      hub_drop(k);
+    }
+  }
+}
+static uint8_t hubs_live(void) {
+  uint8_t n = 0;
+  for (uint8_t k = 0; k < MAX_HUBS; k++) {
+    n = (uint8_t)(n + (hubs[k].ports ? 1u : 0u));
+  }
+  return n;
+}
+/* port p of hub h: status in b; a connection change is acknowledged. 0 = the hub does not answer (it is dropped) */
+static int hub_status(uint8_t h, uint8_t p, uint8_t *b) {
+  uint8_t a = hubs[h].addr, m = hubs[h].mps;
+  if (ctl_in(a, 0xA3, 0, 0, p, 4, b, m) < 4 || ((b[2] & 1u) && ctl_in(a, 0x23, 1, 16, p, 0, 0, m) < 0)) {
+    hub_drop(h);
+    return 0;
+  }
+  return 1;
+}
+static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
+  uint8_t b[4], addr = hubs[h].addr, mps = hubs[h].mps;
   uint32_t t;
+  hub_drop_port(h, p);
   if (!(st & 0x0001u) || (st & 0x0200u)) { /* nothing there, or low speed */
     return 0;
   }
@@ -555,19 +604,10 @@ static int hub_port_probe(uint8_t p, uint32_t st) {
     return 0;
   }
   wait_ms(20);
-  uh.next_addr = (uint8_t)(1u + p);
-  return probe(1);
+  return probe(depth, h, p);
 }
-static int hub_status(uint8_t p, uint8_t *b) {
-  if (ctl_in(uh.hub_addr, 0xA3, 0, 0, p, 4, b, uh.hub_mps) < 4 ||
-      ((b[2] & 1u) && ctl_in(uh.hub_addr, 0x23, 1, 16, p, 0, 0, uh.hub_mps) < 0)) {
-    uh.hub_addr = 0;
-    return 0;
-  }
-  return 1;
-}
-static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval) {
-  uint8_t b[16], ports, p;
+static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uint8_t depth, uint8_t parent, uint8_t pport) {
+  uint8_t b[16], ports, p, h;
   uint32_t good;
   if (ctl_in(addr, 0x00, 9, cfgval, 0, 0, 0, mps) < 0) {
     return 0;
@@ -575,19 +615,54 @@ static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval) {
   if (ctl_in(addr, 0xA0, 6, 0x2900, 0, 9, b, mps) < 7) {
     return 0;
   }
+  for (h = 0; h < MAX_HUBS && hubs[h].ports; h++) {
+  }
+  if (h == MAX_HUBS) {
+    return 0;
+  }
   ports = b[2] > 7u ? 7u : b[2];
+  ports = ports ? ports : 1u;
   good = (uint32_t)b[5] * 2u;
   for (p = 1; p <= ports; p++) {
     ctl_in(addr, 0x23, 3, 8, p, 0, 0, mps); /* SET_FEATURE(PORT_POWER) */
   }
   wait_ms((good < 100u ? 100u : good) + 100u);
-  uh.hub_addr = addr, uh.hub_mps = mps, uh.hub_ports = ports, uh.hub_poll_port = 1, uh.hub_poll_ms = fm1_millis();
+  hubs[h].addr = addr, hubs[h].mps = mps, hubs[h].ports = ports, hubs[h].parent = parent, hubs[h].pport = pport;
+  uh.poll_ms = fm1_millis();
   for (p = 1; p <= ports; p++) {
-    if (!hub_status(p, b)) {
+    if (!hub_status(h, p, b)) {
       return 0;
     }
-    if (hub_port_probe(p, (uint32_t)(b[0] | b[1] << 8))) {
+    if (hub_port_probe(h, p, (uint32_t)(b[0] | b[1] << 8), (uint8_t)(depth + 1u))) {
       return 1;
+    }
+  }
+  return 0;
+}
+/* the hubs' ports one after the other, one every call: 1 = a card was found and set up */
+static int hub_poll(void) {
+  uint8_t b[4], h = uh.poll_h, p = uh.poll_p, depth = 1;
+  for (uint8_t n = 0; n < MAX_HUBS && !hubs[h].ports; n++) {
+    h = (uint8_t)((h + 1u) % MAX_HUBS), p = 1;
+  }
+  if (!hubs[h].ports) {
+    return 0;
+  }
+  p = p >= 1u && p <= hubs[h].ports ? p : 1u;
+  uh.poll_h = p == hubs[h].ports ? (uint8_t)((h + 1u) % MAX_HUBS) : h;
+  uh.poll_p = p == hubs[h].ports ? 1u : (uint8_t)(p + 1u);
+  for (uint8_t k = h; hubs[k].parent != 0xFFu && depth < HUB_LEVELS; k = hubs[k].parent) {
+    depth++;
+  }
+  if (hub_status(h, p, b) && (b[2] & 1u)) { /* something came or went */
+    hub_drop_port(h, p);
+    if ((b[0] & 1u) && !(b[1] & 2u)) {
+      wait_ms(100);
+      uh.state = MV_UH_ENUM;
+      if (hub_status(h, p, b) && hub_port_probe(h, p, (uint32_t)(b[0] | b[1] << 8), depth)) {
+        return 1;
+      }
+      uh.state = hubs_live() ? MV_UH_HUB : MV_UH_NOAUDIO;
     }
   }
   return 0;
@@ -658,7 +733,10 @@ static void host_up(void) {
   USB_CON0 &= ~(0x1Fu << 19);
   sie_wr(S_FADDR, 0);
   sie_wr(S_DEVCTL, 0x03u); /* session + host request */
-  uh.seen = 0, uh.line_idle = 0, uh.hub_addr = 0;
+  uh.seen = 0, uh.line_idle = 0;
+  for (uint32_t k = 0; k < MAX_HUBS; k++) {
+    hubs[k].ports = 0;
+  }
 }
 
 static void connect(void) {
@@ -677,7 +755,10 @@ static void connect(void) {
     wait_ms(100u << t);
     uh.next_addr = 1;
     uh.answered = 0;
-    if ((ok = probe(0)) || uh.answered) {
+    for (uint32_t k = 0; k < MAX_HUBS; k++) {
+      hubs[k].ports = 0;
+    }
+    if ((ok = probe(0, 0xFFu, 0)) || uh.answered) {
       break;
     }
   }
@@ -685,7 +766,7 @@ static void connect(void) {
     stream_start();
     uh.tried = 0;
   } else {
-    uh.state = uh.hub_addr ? MV_UH_HUB : MV_UH_NOAUDIO;
+    uh.state = hubs_live() ? MV_UH_HUB : MV_UH_NOAUDIO;
     uh.tried = 1;
   }
 }
@@ -704,6 +785,8 @@ void mv_usbh_reconnect(void) {
   }
 }
 int mv_usbh_active(void) { return uh.on; }
+int mv_usbh_playing(void) { return uh.run; }
+void mv_usbh_output(int pair) { uh.pair = pair < 0 || pair > 15 ? MV_UH_ALL : (uint8_t)pair; }
 
 void mv_usbh_task(void) {
   uint32_t now = fm1_millis();
@@ -741,26 +824,21 @@ void mv_usbh_task(void) {
       uh.line_idle++;
     }
     if (uh.line_idle >= 5u) {
-      uh.tried = 0, uh.hub_addr = 0;
+      uh.tried = 0;
+      for (uint32_t k = 0; k < MAX_HUBS; k++) {
+        hubs[k].ports = 0;
+      }
       uh.state = MV_UH_WAIT;
     }
     return;
   }
   uh.line_idle = 0;
-  if (uh.tried) { /* a hub with no card yet: watch its ports */
-    if (uh.hub_addr && uh.hub_ports && now - uh.hub_poll_ms >= 100u) {
-      uint8_t b[4], p = uh.hub_poll_port;
-      uh.hub_poll_ms = now;
-      uh.hub_poll_port = p == uh.hub_ports ? 1u : (uint8_t)(p + 1u);
-      if (hub_status(p, b) && (b[2] & 1u) && (b[0] & 1u) && !(b[1] & 2u)) {
-        wait_ms(100);
-        uh.state = MV_UH_ENUM;
-        if (hub_status(p, b) && hub_port_probe(p, (uint32_t)(b[0] | b[1] << 8))) {
-          stream_start();
-          uh.tried = 0;
-        } else {
-          uh.state = MV_UH_HUB;
-        }
+  if (uh.tried) { /* hubs with no card yet: watch their ports */
+    if (hubs_live() && now - uh.poll_ms >= 50u) {
+      uh.poll_ms = now;
+      if (hub_poll()) {
+        stream_start();
+        uh.tried = 0;
       }
     }
     return;
@@ -785,6 +863,7 @@ void mv_usbh_info(struct mv_usbh_info *i) {
   i->fill = (uint16_t)(uh.fill_f >> 8), i->target = (uint16_t)uh.target;
   i->ppm = uh.step_nom ? (int32_t)(((int64_t)(uh.step - uh.step_nom) * 1000000) / uh.step_nom) : 0;
   i->fb_q16 = uh.fb_q16;
+  i->hubs = hubs_live();
 }
 
 /* --------------------------------------------------------------------------------- audio interrupt --- */
@@ -812,8 +891,11 @@ static FM1_AUDIO_CODE int32_t mul16(int32_t a, uint32_t t) { return (int32_t)(((
 /* n output frames of the card's format into buf; frames it read from the ring */
 static FM1_AUDIO_CODE uint32_t render(uint8_t *buf, uint32_t n) {
   uint32_t r = rb_r, frac = uh.frac, avail = rb_w - r, out = 0;
-  uint32_t fsz = uh.fsz, sub = uh.sub, ch = uh.ch;
+  uint32_t fsz = uh.fsz, sub = uh.sub, ch = uh.ch, pair = uh.pair;
   int32_t step = uh.step;
+  if (pair != MV_UH_ALL && pair * 2u + 1u >= ch + 1u) { /* a pair the card does not have: the first */
+    pair = 0;
+  }
   if (!uh.primed) {
     if (avail >= uh.target) {
       uh.primed = 1;
@@ -850,7 +932,7 @@ static FM1_AUDIO_CODE uint32_t render(uint8_t *buf, uint32_t n) {
       s[0] = (s[0] >> 1) + (s[1] >> 1);
     }
     for (uint32_t c = 0; c < ch; c++) {
-      int32_t v = c < 2u ? s[c] : 0;
+      int32_t v = ch == 1u ? s[0] : (pair == MV_UH_ALL || c >> 1 == pair) ? s[c & 1u] : 0;
       uint8_t *p = buf + out + c * sub;
       if (sub == 2u) {
         v = (v + 128) >> 8;

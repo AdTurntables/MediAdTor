@@ -2,7 +2,9 @@
 
 Custom Firmware für den M-VAVE FM-1: Der FM-1 empfängt Audio vom Handy per **Bluetooth (A2DP)** und gibt es
 über seinen **USB-C-Anschluss als USB-Host** an eine **USB-Soundkarte** weiter (direkt oder über einen USB-Hub mit
-Netzteil). Der 3,5-mm-Ausgang spielt weiter mit, der EQ/Limiter der Vorgängerfirmware FM1 BT DSP bleibt im Signalweg.
+Netzteil, auch zwei Hubs hintereinander, z. B. Hub + Interface mit eigenem Hub wie der Traktor Kontrol Z2). Solange eine
+Karte spielt, ist der FM-1 selbst (Lautsprecher, Kopfhörer) stumm. Bei Karten mit mehreren Ausgängen ist das
+Ausgangspaar wählbar (1/2, 3/4 … oder ALLE). Der EQ/Limiter der Vorgängerfirmware FM1 BT DSP bleibt im Signalweg.
 
 ```
 Handy ──Bluetooth A2DP──▶ FM-1 ──▶ EQ ─▶ Limiter ─┬─▶ 3,5-mm-Ausgang
@@ -17,20 +19,22 @@ Der USB-Host-Teil stammt aus [felucca-bsp](https://github.com/hugelton/felucca-b
 
 | Funktion | PC-Modelltest | Emulator | Echter FM-1 |
 |---|---|---|---|
-| USB-Host einschalten, Computer-Erkennung (dann verweigert) | ✅ | ✅ (nur Anzeige) | ❌ offen |
-| Aufzählen direkt und hinter einem Hub (1 Ebene, Hot-Plug) | ✅ | – | ❌ offen |
-| UAC1 (adaptiv/synchron) und UAC2 (asynchron mit Feedback), 44,1/48 kHz, 16/24 Bit | ✅ | – | ❌ offen |
-| Iso-Streaming, Nachregelung (±1,5 %), Rauschabstand 80–85 dB im Modell | ✅ | – | ❌ offen |
-| USB-Seite (Status, Gerät, Format, Puffer, Fehler) | – | ✅ | ❌ offen |
-| Zurück zu Computer-USB per Neustart (REC 2×) | – | – | ❌ offen |
+| USB-Host einschalten, Computer-Erkennung (dann verweigert) | ✅ | ✅ | ✅ 0.1 |
+| Karte über einen Hub (Roland S-1, Behringer UMC204HD) | ✅ | – | ✅ 0.1 |
+| Zurück zu Computer-USB per Neustart (REC 2×) | – | – | ✅ 0.1 |
+| Zwei Hubs hintereinander (Hub + Z2 mit eigenem Hub), Hot-Plug | ✅ | – | ❌ 0.2 offen |
+| Ausgangspaar wählbar (1/2, 3/4 …, ALLE), Karte mit den meisten Kanälen | ✅ | ✅ | ❌ 0.2 offen |
+| FM-1 stumm, solange eine Karte spielt | – | – | ❌ 0.2 offen |
+| Lesbarere Bildschirme (Kontrast, Groß-/Kleinschreibung, Zeilenabstand) | – | ✅ | ❌ 0.2 offen |
+| UAC1/UAC2, 44,1/48 kHz, 16/24 Bit, Nachregelung, 80–85 dB im Modell | ✅ | – | teilweise (S-1, UMC204HD) |
 
-**Auf echter Hardware ist nichts getestet.** Testplan: [docs/USB-HOST.md](docs/USB-HOST.md#testplan-am-gerät).
+Testplan: [docs/USB-HOST.md](docs/USB-HOST.md#testplan-am-gerät).
 
 ## Schnellstart
 
 | | |
 |---|---|
-| Firmware-Datei | [`dist/fm1-bt-usb-0.1.fwsc`](dist/fm1-bt-usb-0.1.fwsc) (SHA-256 `f50303cc…5ad5`) |
+| Firmware-Datei | [`dist/fm1-bt-usb-0.2.fwsc`](dist/fm1-bt-usb-0.2.fwsc) (0.1: `dist/fm1-bt-usb-0.1.fwsc`) |
 | Bauen | `./fm1 build` (Docker, aus WSL) |
 | Tests | `./tests/run.sh` (DSP), `./tests/run_usbh_test.sh` (USB-Host-Modell) |
 | Flashen | foma-Webseite, Tab *Install* (Chrome/Edge) – [Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashen) |
@@ -38,6 +42,7 @@ Der USB-Host-Teil stammt aus [felucca-bsp](https://github.com/hugelton/felucca-b
 
 Bedienung: GLO → *Einstellungen* → *USB-Soundkarte* (oder GLO zweimal) öffnet die Seite **USB-SOUNDKARTE**.
 Computer abziehen, Hub/Soundkarte anstecken, **SEL** schaltet den USB-Host ein (nochmal SEL = neu verbinden).
+**KNOB1, SELECT, ALGORITHM oder OCT−/OCT+** wählen das Ausgangspaar (wird gespeichert).
 **REC 2×** startet den FM-1 neu und gibt den USB-Anschluss wieder dem Computer.
 
 ## Dokumentation

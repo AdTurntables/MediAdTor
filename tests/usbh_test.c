@@ -44,7 +44,8 @@ typedef struct {
   int ports, port_pow[8], port_en[8], c_conn[8], c_reset[8], port_dev[8];
   uint32_t set_cur, get_cur;
 } dev_t_;
-static dev_t_ dv[3];
+#define NDEV 5
+static dev_t_ dv[NDEV];
 static int root = -1, dflt = -1; /* device on the root port, device at address 0 */
 
 static const uint8_t CFG_A[] = {
@@ -81,8 +82,30 @@ static const uint8_t CFG_B[] = {
     8, 0x25, 1, 0, 0, 0, 0, 0,
     7, 5, 0x82, 0x11, 3, 0, 1,                         /* IN iso feedback */
 };
+/* card C: UAC 2, 48 kHz, async with feedback, a stereo and a four-channel setting (as the Z2's four outputs) */
+static const uint8_t CFG_C[] = {
+    9, 2, 0, 0, 2, 1, 0, 0x80, 50,
+    8, 0x0B, 0, 2, 1, 0, 0x20, 0,
+    9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+    9, 0x24, 1, 0, 2, 8, 64, 0, 0,
+    8, 0x24, 0x0A, 0x10, 1, 7, 0, 0,                   /* clock source 0x10 */
+    17, 0x24, 2, 2, 1, 1, 0, 0x10, 4, 0x0F, 0, 0, 0, 0, 0, 0, 0,
+    9, 4, 1, 0, 0, 1, 2, 0x20, 0,
+    9, 4, 1, 1, 2, 1, 2, 0x20, 0,                      /* alt 1: stereo */
+    16, 0x24, 1, 2, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+    6, 0x24, 2, 1, 3, 24,
+    7, 5, 0x02, 0x05, 0x2C, 1, 1,
+    8, 0x25, 1, 0, 0, 0, 0, 0,
+    7, 5, 0x82, 0x11, 3, 0, 1,
+    9, 4, 1, 2, 2, 1, 2, 0x20, 0,                      /* alt 2: four channels */
+    16, 0x24, 1, 2, 0, 1, 1, 0, 0, 0, 4, 0x0F, 0, 0, 0, 0,
+    6, 0x24, 2, 1, 3, 24,
+    7, 5, 0x02, 0x05, 0x58, 2, 1,                      /* 600 */
+    8, 0x25, 1, 0, 0, 0, 0, 0,
+    7, 5, 0x82, 0x11, 3, 0, 1,
+};
 static const uint8_t CFG_HUB[] = {9, 2, 25, 0, 1, 1, 0, 0xE0, 50, 9, 4, 0, 0, 1, 9, 0, 0, 0, 7, 5, 0x81, 3, 1, 0, 12};
-static uint8_t cfga[sizeof CFG_A], cfgb[sizeof CFG_B];
+static uint8_t cfga[sizeof CFG_A], cfgb[sizeof CFG_B], cfgc[sizeof CFG_C];
 
 static void dev_init(int i, int kind, const uint8_t *cfg, int len, const char *prod) {
   memset(&dv[i], 0, sizeof dv[i]);
@@ -106,6 +129,8 @@ static double card_buf_min = 1e9, card_buf_max = -1e9;
 static int16_t *capL;
 static int32_t *capL24;
 static uint32_t cap_n, cap_max;
+static int cap_ch;          /* the channel captured */
+static uint32_t nz[8];      /* non-zero samples per channel */
 
 volatile uint32_t *hw_reg(uint32_t a) {
   static uint32_t dummy;
@@ -129,7 +154,7 @@ static dev_t_ *by_addr(int a) {
   if (a == 0) {
     return dflt >= 0 ? &dv[dflt] : 0;
   }
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < NDEV; i++) {
     if (dv[i].present && dv[i].addr == a && i != dflt) {
       return &dv[i];
     }
@@ -144,7 +169,7 @@ static void reply(const uint8_t *d, int n, int want) {
 static int hub_index(dev_t_ *d) { return (int)(d - dv); }
 
 static void bus_reset_root(void) {
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < NDEV; i++) {
     dv[i].addr = 0, dv[i].cfg = 0;
     memset(dv[i].port_pow, 0, sizeof dv[i].port_pow);
     memset(dv[i].port_en, 0, sizeof dv[i].port_en);
@@ -377,8 +402,18 @@ static void card_frame(void) {
     packets++;
     pkt_min = (uint32_t)n < pkt_min ? (uint32_t)n : pkt_min;
     pkt_max = (uint32_t)n > pkt_max ? (uint32_t)n : pkt_max;
+    for (int f = 0; f < n; f++) {
+      for (int c = 0; c < (int)uh.ch && c < 8; c++) {
+        const uint8_t *q = b + f * fsz + c * uh.sub;
+        int any = 0;
+        for (int k = 0; k < (int)uh.sub; k++) {
+          any |= q[k];
+        }
+        nz[c] += any != 0;
+      }
+    }
     for (int f = 0; f < n && cap_n < cap_max; f++) {
-      const uint8_t *p = b + f * fsz;
+      const uint8_t *p = b + f * fsz + cap_ch * uh.sub;
       int32_t v = uh.sub == 2 ? (int32_t)(int16_t)(p[0] | p[1] << 8) << 8
                               : uh.sub == 3 ? ((int32_t)((uint32_t)p[0] << 8 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 24) >> 8)
                                             : ((int32_t)((uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24) >> 8);
@@ -468,6 +503,8 @@ static void reset_world(void) {
   card_buf = 0, card_acc = 0, card_buf_min = 1e9, card_buf_max = -1e9, cap_n = 0;
   fm_phase_t = 0, fm_samples = 0;
   root = dflt = -1;
+  cap_ch = 0;
+  memset(nz, 0, sizeof nz);
   memset(dv, 0, sizeof dv);
 }
 static void run_task_ms(uint32_t ms) {
@@ -515,6 +552,8 @@ int main(void) {
   cfga[2] = (uint8_t)sizeof CFG_A;
   memcpy(cfgb, CFG_B, sizeof CFG_B);
   cfgb[2] = (uint8_t)sizeof CFG_B;
+  memcpy(cfgc, CFG_C, sizeof CFG_C);
+  cfgc[2] = (uint8_t)sizeof CFG_C;
 
   /* 1. a computer on the port: refused */
   reset_world();
@@ -556,7 +595,8 @@ int main(void) {
   run_task_ms(3000);
   mv_usbh_info(&inf);
   CHECK(inf.state == MV_UH_RUN, "card A behind a hub: state %u", inf.state);
-  CHECK(dv[1].addr == 4 && dv[1].alt == 2, "card behind hub: addr %d alt %d", dv[1].addr, dv[1].alt);
+  CHECK(dv[1].addr == 2 && dv[1].alt == 2, "card behind hub: addr %d alt %d", dv[1].addr, dv[1].alt);
+  CHECK(inf.hubs == 1, "hubs %u", inf.hubs);
   stream_check("A hub 44.1k/24", 44100, 44100, 44, 45, 24);
   printf("ok  card A behind a hub\n");
 
@@ -617,7 +657,89 @@ int main(void) {
   run_task_ms(1500);
   mv_usbh_info(&inf);
   CHECK(inf.state == MV_UH_NOAUDIO, "keyboard: state %u", inf.state);
-  printf("ok  device without audio: KEIN AUDIO-AUSGANG\n");
+  CHECK(!strcmp(inf.name, "Keyboard"), "no-audio device's name '%s'", inf.name);
+  printf("ok  device without audio: KEIN AUDIO (named)\n");
+
+  /* 8. two hubs in a row (a powered hub, the interface's own hub), a four-channel card behind them, the sound
+   *    on outputs 3/4; then switched to 1/2 while it plays */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[1].ports = 2;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Traktor Kontrol Z2");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000;
+  dv[0].port_dev[2] = 1, dv[1].port_dev[1] = 2;
+  root = 0, card = 2;
+  fm_rate = 44118.0;
+  mv_usbh_output(1);
+  cap_ch = 2;
+  mv_usbh_enable(1);
+  run_task_ms(4000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN, "two hubs: state %u", inf.state);
+  CHECK(inf.hubs == 2 && inf.ch == 4 && dv[2].alt == 2, "two hubs: hubs %u ch %u alt %d", inf.hubs, inf.ch, dv[2].alt);
+  CHECK(!strcmp(inf.name, "Traktor Kontrol Z2"), "name '%s'", inf.name);
+  stream_check("C 2 hubs 48k/24 out 3/4", 48000, 48000 * (1 - 40e-6), 47, 49, 24);
+  CHECK(nz[2] > 100000 && nz[3] > 100000 && nz[0] == 0 && nz[1] == 0, "3/4: channels %u %u %u %u", nz[0], nz[1], nz[2], nz[3]);
+  memset(nz, 0, sizeof nz);
+  mv_usbh_output(0);
+  run_task_ms(200);
+  memset(nz, 0, sizeof nz);
+  run_task_ms(1000);
+  CHECK(nz[0] > 40000 && nz[1] > 40000 && nz[2] == 0 && nz[3] == 0, "1/2: channels %u %u %u %u", nz[0], nz[1], nz[2], nz[3]);
+  mv_usbh_output(-1);
+  run_task_ms(200);
+  memset(nz, 0, sizeof nz);
+  run_task_ms(1000);
+  CHECK(nz[0] > 40000 && nz[2] > 40000, "every pair: channels %u %u %u %u", nz[0], nz[1], nz[2], nz[3]);
+  mv_usbh_output(5); /* a pair the card does not have: 1/2 */
+  run_task_ms(200);
+  memset(nz, 0, sizeof nz);
+  run_task_ms(1000);
+  CHECK(nz[0] > 40000 && nz[2] == 0, "missing pair: channels %u %u %u %u", nz[0], nz[1], nz[2], nz[3]);
+  mv_usbh_output(0);
+  printf("ok  two hubs in a row, four channels, outputs 3/4 -> 1/2 -> all\n");
+
+  /* 9. a hub waiting, then an interface with its own hub plugged into it */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[1].ports = 2;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Late Z2");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000;
+  dv[0].port_dev[4] = 1, dv[1].port_dev[2] = 2;
+  dv[1].present = 0;
+  root = 0, card = 2;
+  mv_usbh_enable(1);
+  run_task_ms(2000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_HUB && inf.hubs == 1, "waiting hub: state %u hubs %u", inf.state, inf.hubs);
+  dv[1].present = 1;
+  dv[0].c_conn[4] = 1;
+  run_task_ms(3000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && inf.hubs == 2 && !strcmp(inf.name, "Late Z2"), "hub plugged into a hub: state %u hubs %u", inf.state, inf.hubs);
+  printf("ok  an interface with its own hub plugged into a waiting hub\n");
+
+  /* 10. three hubs in a row: the card is out of reach (two levels), the page says hub */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 2;
+  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[1].ports = 2;
+  dev_init(3, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[3].ports = 2;
+  dev_init(2, K_CARD, cfga, sizeof CFG_A, "Deep Card");
+  dv[2].rates_ok[0] = 1;
+  dv[0].port_dev[1] = 1, dv[1].port_dev[1] = 3, dv[3].port_dev[1] = 2;
+  root = 0, card = 2;
+  mv_usbh_enable(1);
+  run_task_ms(3000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_HUB && inf.hubs == 2, "three hubs: state %u hubs %u", inf.state, inf.hubs);
+  printf("ok  three hubs in a row: refused, the page shows the hub\n");
 
   printf("all usbh tests passed\n");
   return 0;
