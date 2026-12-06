@@ -59,8 +59,12 @@ struct mv_usbh_info {
   uint32_t pkts, under, over, fbn, errs, fb_q16;
   uint16_t fill, target; /* frames */
   int32_t ppm;           /* the resampler's correction */
-  uint8_t hubs;          /* hubs found on the way (0..2) */
+  uint8_t hubs;          /* hubs found on the way */
+  uint8_t diag, diag_depth, diag_port; /* the step the last device failed at (MV_UD_*), its hub level, its port */
+  uint16_t vid, pid;     /* the last device seen */
 };
+enum { MV_UD_NONE, MV_UD_RESET, MV_UD_PORTOFF, MV_UD_NOANSWER, MV_UD_ADDRESS, MV_UD_CONFIG, MV_UD_LOWSPEED,
+       MV_UD_NOAUDIO, MV_UD_SETCONFIG, MV_UD_FORMAT, MV_UD_DEEP };
 #define MV_UH_ALL 0xFFu
 void mv_usbh_enable(int on); /* control task: 1 makes the port a host (once; back only by a restart) */
 void mv_usbh_reconnect(void);

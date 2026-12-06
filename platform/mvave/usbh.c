@@ -84,10 +84,12 @@ static struct {
   uint8_t next_addr, dev, poll_h, poll_p;
   uint8_t ac_iface;
   volatile uint8_t run, fault, primed, variant;
+  uint8_t diag, diag_depth, diag_port, retries; /* where the last device failed (MV_UD_*), its hub level and port */
+  uint16_t vid, pid;                            /* the last device seen */
   volatile uint8_t pair; /* the channel pair the output goes to (0: 1/2, 1: 3/4, ...), MV_UH_ALL: every pair */
   /* the stream */
   uint8_t ep, interval, fb_ep, fb_interval, ch, sub, bits, uac2, sync, nmax, fsz;
-  uint32_t rate, retry_ms, t_ms, poll_ms;
+  uint32_t rate, retry_ms, t_ms, poll_ms, again_ms;
   /* the ISR */
   uint8_t div, idle, last_frame, tog, stuck;
   uint32_t out_acc, out_q16;       /* frames a millisecond, Q16: nominal */
@@ -110,8 +112,9 @@ static struct {
 #define MAX_HUBS 8u
 #define HUB_LEVELS 4u /* (big hubs are two hub chips in a row: such a hub and an interface's own hub make three) */
 static struct {
-  uint8_t addr, mps, ports, parent, pport;
+  uint8_t addr, mps, ports, parent, pport, fail; /* fail: ports with a device that did not answer (tried again) */
 } hubs[MAX_HUBS];
+static void fail(uint8_t step) { uh.diag = step; }
 
 /* the panel interrupt reads uh.* and the ring; these few are all the control task changes while it runs */
 static FM1_AUDIO_CODE void publish(void) { CSYNC(); }
@@ -497,8 +500,10 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
     return 0;
   }
   addr = uh.next_addr++;
+  uh.diag_depth = depth, uh.diag_port = pport;
   r = ctl_in(0, 0x80, 6, 0x0100, 0, 8, d, 8);
   if (r < 8) {
+    fail(MV_UD_NOANSWER);
     return 0;
   }
   if (!depth) {
@@ -507,14 +512,18 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
   mps = d[7] == 16u || d[7] == 32u || d[7] == 64u ? d[7] : 8u;
   cls = d[4];
   if (ctl_in(0, 0x00, 5, addr, 0, 0, 0, mps) < 0) { /* SET_ADDRESS */
+    fail(MV_UD_ADDRESS);
     return 0;
   }
   wait_ms(10);
   if (ctl_in(addr, 0x80, 6, 0x0100, 0, 18, d, mps) < 18) {
     d[15] = 0;
+  } else {
+    uh.vid = (uint16_t)(d[8] | d[9] << 8), uh.pid = (uint16_t)(d[10] | d[11] << 8);
   }
   r = ctl_in(addr, 0x80, 6, 0x0200, 0, 9, cfgd, mps);
   if (r < 9) {
+    fail(MV_UD_CONFIG);
     return 0;
   }
   total = (uint32_t)(cfgd[2] | cfgd[3] << 8);
@@ -522,12 +531,14 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
   if (total > 9u) {
     r = ctl_in(addr, 0x80, 6, 0x0200, 0, (uint16_t)total, cfgd, mps);
     if (r < 9) {
+      fail(MV_UD_CONFIG);
       return 0;
     }
     total = (uint32_t)r;
   }
   if (cls == 9u) { /* a hub */
     if (depth >= HUB_LEVELS) {
+      fail(MV_UD_DEEP);
       return 0;
     }
     uh.state = MV_UH_HUB;
@@ -536,12 +547,15 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
   name_read(addr, mps, d[15]); /* (also for a device without audio: the page says which one it was) */
   parse_audio(cfgd, total);
   if (!nalts) {
+    fail(MV_UD_NOAUDIO);
     return 0;
   }
   if (ctl_in(addr, 0x00, 9, cfgd[5], 0, 0, 0, mps) < 0) { /* SET_CONFIGURATION */
+    fail(MV_UD_SETCONFIG);
     return 0;
   }
   if (!pick_and_set(addr, mps)) {
+    fail(MV_UD_FORMAT);
     return 0;
   }
   uh.dev = addr;
@@ -579,14 +593,11 @@ static int hub_status(uint8_t h, uint8_t p, uint8_t *b) {
   }
   return 1;
 }
-static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
+static int port_reset(uint8_t h, uint8_t p, uint32_t recovery) { /* 1 = the port is enabled after its reset */
   uint8_t b[4], addr = hubs[h].addr, mps = hubs[h].mps;
   uint32_t t;
-  hub_drop_port(h, p);
-  if (!(st & 0x0001u) || (st & 0x0200u)) { /* nothing there, or low speed */
-    return 0;
-  }
   if (ctl_in(addr, 0x23, 3, 4, p, 0, 0, mps) < 0) { /* SET_FEATURE(PORT_RESET) */
+    fail(MV_UD_RESET);
     return 0;
   }
   t = fm1_millis();
@@ -595,16 +606,49 @@ static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
       break;
     }
     if (fm1_millis() - t > 500u) {
+      fail(MV_UD_RESET);
       return 0;
     }
     wait_ms(10);
   }
   ctl_in(addr, 0x23, 1, 20, p, 0, 0, mps); /* CLEAR_FEATURE(C_PORT_RESET) */
   if (ctl_in(addr, 0xA3, 0, 0, p, 4, b, mps) < 4 || !(b[0] & 0x02u)) {
+    fail(MV_UD_PORTOFF);
     return 0;
   }
-  wait_ms(20);
-  return probe(depth, h, p);
+  wait_ms(recovery);
+  return 1;
+}
+static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
+  static const uint16_t RECOVERY[3] = {20, 100, 300}; /* (some devices take long to wake after the reset) */
+  hub_drop_port(h, p);
+  hubs[h].fail &= (uint8_t)~(1u << p);
+  if (!(st & 0x0001u)) { /* nothing there */
+    return 0;
+  }
+  uh.diag_depth = depth, uh.diag_port = p;
+  if (st & 0x0200u) { /* low speed: no sound card */
+    fail(MV_UD_LOWSPEED);
+    return 0;
+  }
+  for (uint32_t k = 0; k < 3u; k++) {
+    if (!port_reset(h, p, RECOVERY[k])) {
+      continue;
+    }
+    if (probe(depth, h, p)) {
+      return 1;
+    }
+    if (uh.diag >= MV_UD_NOAUDIO || uh.fault) { /* it answered: no use trying again */
+      return 0;
+    }
+    for (uint8_t k = 0; k < MAX_HUBS; k++) {
+      if (hubs[k].ports && hubs[k].parent == h && hubs[k].pport == p) {
+        return 0; /* a hub, set up: what is behind it is its own business */
+      }
+    }
+  }
+  hubs[h].fail |= (uint8_t)(1u << p); /* silent: tried again later */
+  return 0;
 }
 static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uint8_t depth, uint8_t parent, uint8_t pport) {
   uint8_t b[16], ports, p, h;
@@ -654,7 +698,16 @@ static int hub_poll(void) {
   for (uint8_t k = h; hubs[k].parent != 0xFFu && depth < HUB_LEVELS; k = hubs[k].parent) {
     depth++;
   }
-  if (hub_status(h, p, b) && (b[2] & 1u)) { /* something came or went */
+  if (!hub_status(h, p, b)) {
+    return 0;
+  }
+  if (!(b[2] & 1u) && (hubs[h].fail & (1u << p)) && (b[0] & 1u) && uh.retries < 5u &&
+      (int32_t)(fm1_millis() - uh.again_ms) >= 0) { /* a device there that did not answer: again */
+    uh.retries++;
+    uh.again_ms = fm1_millis() + 2000u;
+    b[2] |= 1u;
+  }
+  if (b[2] & 1u) { /* something came or went */
     hub_drop_port(h, p);
     if ((b[0] & 1u) && !(b[1] & 2u)) {
       wait_ms(100);
@@ -748,6 +801,7 @@ static void connect(void) {
   }
   uh.state = MV_UH_ENUM;
   uh.name[0] = 0;
+  uh.diag = 0, uh.retries = 0, uh.vid = 0, uh.pid = 0;
   for (uint32_t t = 0; t < 4u; t++) { /* 50 ms reset, then a recovery that grows for slow devices */
     sie_wr(S_POWER, 0x08u);
     wait_ms(50);
@@ -864,6 +918,7 @@ void mv_usbh_info(struct mv_usbh_info *i) {
   i->ppm = uh.step_nom ? (int32_t)(((int64_t)(uh.step - uh.step_nom) * 1000000) / uh.step_nom) : 0;
   i->fb_q16 = uh.fb_q16;
   i->hubs = hubs_live();
+  i->diag = uh.diag, i->diag_depth = uh.diag_depth, i->diag_port = uh.diag_port, i->vid = uh.vid, i->pid = uh.pid;
 }
 
 /* --------------------------------------------------------------------------------- audio interrupt --- */

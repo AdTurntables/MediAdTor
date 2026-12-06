@@ -43,6 +43,8 @@ typedef struct {
   /* hub */
   int ports, port_pow[8], port_en[8], c_conn[8], c_reset[8], port_dev[8];
   uint32_t set_cur, get_cur;
+  uint32_t wake_ms;   /* answers only this long after its port reset */
+  uint64_t awake_us;
 } dev_t_;
 #define NDEV 7
 static dev_t_ dv[NDEV];
@@ -152,7 +154,7 @@ volatile uint32_t *hw_reg(uint32_t a) {
 
 static dev_t_ *by_addr(int a) {
   if (a == 0) {
-    return dflt >= 0 ? &dv[dflt] : 0;
+    return dflt >= 0 && now_us >= dv[dflt].awake_us ? &dv[dflt] : 0;
   }
   for (int i = 0; i < NDEV; i++) {
     if (dv[i].present && dv[i].addr == a && i != dflt) {
@@ -230,6 +232,7 @@ static void do_setup(void) {
       if (d->port_dev[p]) {
         dev_t_ *c = &dv[d->port_dev[p]];
         c->addr = 0, c->cfg = 0;
+        c->awake_us = now_us + (uint64_t)c->wake_ms * 1000u;
         dflt = d->port_dev[p];
         d->port_en[p] = 1;
       }
@@ -658,6 +661,7 @@ int main(void) {
   mv_usbh_info(&inf);
   CHECK(inf.state == MV_UH_NOAUDIO, "keyboard: state %u", inf.state);
   CHECK(!strcmp(inf.name, "Keyboard"), "no-audio device's name '%s'", inf.name);
+  CHECK(inf.diag == MV_UD_NOAUDIO && inf.vid == 0x1234 && inf.pid == 0x5678, "diag %u %04x:%04x", inf.diag, inf.vid, inf.pid);
   printf("ok  device without audio: KEIN AUDIO (named)\n");
 
   /* 8. two hubs in a row (a powered hub, the interface's own hub), a four-channel card behind them, the sound
@@ -757,6 +761,38 @@ int main(void) {
   mv_usbh_info(&inf);
   CHECK(inf.state == MV_UH_HUB && inf.hubs == 4, "five hubs: state %u hubs %u", inf.state, inf.hubs);
   printf("ok  five hubs in a row: refused, the page shows the hubs\n");
+
+  /* 12. a card that wakes slowly after its port reset (80 ms), behind two hubs: found on a later try */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[1].ports = 2;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Sleepy Z2");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, dv[2].wake_ms = 80;
+  dv[0].port_dev[2] = 1, dv[1].port_dev[1] = 2;
+  root = 0, card = 2;
+  mv_usbh_enable(1);
+  run_task_ms(4000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && !strcmp(inf.name, "Sleepy Z2"), "slow card: state %u diag %u", inf.state, inf.diag);
+  printf("ok  a card slow to wake after its reset\n");
+
+  /* 13. a card that never answers: the page names the step, the level and the port */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_CARD, cfga, sizeof CFG_A, "Mute");
+  dv[1].wake_ms = 100000;
+  dv[0].port_dev[3] = 1;
+  root = 0, card = 1;
+  mv_usbh_enable(1);
+  run_task_ms(15000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_HUB && inf.diag == MV_UD_NOANSWER && inf.diag_depth == 1 && inf.diag_port == 3,
+        "silent card: state %u diag %u level %u port %u", inf.state, inf.diag, inf.diag_depth, inf.diag_port);
+  CHECK(uh.retries == 5, "retries %u", uh.retries);
+  printf("ok  a silent card: diagnosed (no answer, level 1 port 3), tried again 5 times\n");
 
   printf("all usbh tests passed\n");
   return 0;

@@ -357,6 +357,7 @@ void usbh_info(usbh_info_t *o) {
   }
   o->pkts = i.pkts, o->under = i.under, o->over = i.over, o->fbn = i.fbn, o->errs = i.errs, o->fb_q16 = i.fb_q16;
   o->fill = i.fill, o->target = i.target, o->ppm = i.ppm, o->hubs = i.hubs;
+  o->diag = i.diag, o->diag_depth = i.diag_depth, o->diag_port = i.diag_port, o->vid = i.vid, o->pid = i.pid;
 }
 
 void mv_loop(void) {

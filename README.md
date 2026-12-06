@@ -34,7 +34,7 @@ Testplan: [docs/USB-HOST.md](docs/USB-HOST.md#testplan-am-gerät).
 
 | | |
 |---|---|
-| Firmware-Datei | [`dist/fm1-bt-usb-0.3.fwsc`](dist/fm1-bt-usb-0.3.fwsc) (ältere in `dist/`) |
+| Firmware-Datei | [`dist/fm1-bt-usb-0.4.fwsc`](dist/fm1-bt-usb-0.4.fwsc) (ältere in `dist/`) |
 | Bauen | `./fm1 build` (Docker, aus WSL) |
 | Tests | `./tests/run.sh` (DSP), `./tests/run_usbh_test.sh` (USB-Host-Modell) |
 | Flashen | foma-Webseite, Tab *Install* (Chrome/Edge) – [Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashen) |

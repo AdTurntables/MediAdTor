@@ -533,7 +533,30 @@ static void draw_usb(void) {
       put(p, u->hubs == 1 ? " Hub-Chip gefunden" : " Hub-Chips gefunden");
       txt(8, 96, b, C_DIM);
     }
-    if (st == UH_NOAUDIO) {
+    if (u->diag) { /* where the last device stopped: to read out */
+      static const char *const UD[] = {"", "Port-Reset", "Port aus", "keine Antwort", "Adresse", "Beschreibung",
+                                       "Low-Speed", "kein Audio-Ausgang", "Konfiguration", "Format abgelehnt", "zu viele Hubs"};
+      static const char HEX[] = "0123456789ABCDEF";
+      p = put(b, "Fehler: ");
+      put(p, u->diag <= UD_DEEP ? UD[u->diag] : "?");
+      txt(8, 112, b, C_WARN);
+      p = put(b, "Ebene ");
+      p = put_uint(p, u->diag_depth);
+      p = put(p, " Port ");
+      p = put_uint(p, u->diag_port);
+      if (u->vid || u->pid) {
+        p = put(p, "  ");
+        for (int k = 12; k >= 0; k -= 4) {
+          *p++ = HEX[(u->vid >> k) & 15];
+        }
+        *p++ = ':';
+        for (int k = 12; k >= 0; k -= 4) {
+          *p++ = HEX[(u->pid >> k) & 15];
+        }
+        *p = 0;
+      }
+      txt(8, 128, b, C_DIM);
+    } else if (st == UH_NOAUDIO) {
       txt(8, 112, "(nur Full-Speed, max. 4 Hubs)", C_FAINT);
     }
     draw_output(150);

@@ -87,6 +87,10 @@ M-VAVE Workbench bzw. Tab *Rescue* (Originalfirmware).
 - **0.2 am Gerät**: Seite zeigte „2 Hub-Chips“ schon ohne Z2 → Andreas' Hub besteht aus zwei Hub-Chips, der Z2 wäre die
   dritte Ebene (0.2: max. 2). **0.3**: bis zu vier Ebenen.
 
+- **0.3 am Gerät**: „3 Hub-Chips“, aber das Audio-Gerät im Z2 wird nicht eingerichtet. **0.4**: drei Versuche je Port
+  mit 20/100/300 ms Erholzeit nach dem Reset, stumme Ports alle 2 s erneut (5×); die Seite zeigt „Fehler: <Schritt>“,
+  Hub-Ebene, Port und VID:PID des letzten Geräts (Z2 erwartet: 17CC:1130).
+
 ## Offene Punkte (nur am Gerät klärbar)
 
 - Host-Iso-Bits (TXCSR2, abgefangen durch die Variante), RXTYPE/Feedback-Polling im Host-Modus.

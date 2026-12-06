@@ -220,7 +220,10 @@ typedef struct {
   uint16_t fill, target;
   int32_t ppm;
   uint8_t hubs; /* hubs on the way */
+  uint8_t diag, diag_depth, diag_port; /* where the last device failed: UD_*, its hub level, its port */
+  uint16_t vid, pid;                   /* the last device seen */
 } usbh_info_t;
+enum { UD_NONE, UD_RESET, UD_PORTOFF, UD_NOANSWER, UD_ADDRESS, UD_CONFIG, UD_LOWSPEED, UD_NOAUDIO, UD_SETCONFIG, UD_FORMAT, UD_DEEP };
 #define UH_ALL (-1)
 void usbh_enable(int on);
 void usbh_reconnect(void);
