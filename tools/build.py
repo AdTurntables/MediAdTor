@@ -391,7 +391,7 @@ def build_mvave(cfg):
     f"const unsigned char fm1_build_id[32] = {{{','.join(str(b) for b in bid)}}};\n"
     f'const unsigned char fm1_update_identity[27] = "{cfg["product"]}";\n'
   )
-  units = [(s, MV_SDK_INC) for s in (MV / "sdk.c", MV / "board/audio.c", MV / "board/device.c", MV / "board/panel.c", out / "build_identity.c")]
+  units = [(s, MV_SDK_INC) for s in (MV / "sdk.c", MV / "board/audio.c", MV / "board/device.c", MV / "board/panel.c", MV / "usbh.c", out / "build_identity.c")]
   units += [(s, MV_FOMA_INC) for s in (MV / "port.c", *sources())]
   objs, cmds = [], []
   for i, (s, inc) in enumerate(units):

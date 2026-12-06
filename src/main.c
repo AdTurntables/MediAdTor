@@ -280,6 +280,10 @@ void setup(void) {
 
 void loop(void) {
   bt_poll();
+  if (millis() - app.uh_at >= 250) {
+    app.uh_at = millis();
+    usbh_info(&app.uh);
+  }
   try_publish();
   src_sel = app.s.source;
 #if FOMA_HIRES_OUT

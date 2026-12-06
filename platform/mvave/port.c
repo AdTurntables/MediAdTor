@@ -174,8 +174,9 @@ void usb_out_mode(int mode) { usb_mode = mode; }
 #endif
 void mv_render(int32_t *q23) {
   static int32_t blk[2 * MV_BLOCK];
+  int host = mv_usbh_active(); /* the port is a sound card's host: the library's USB audio stays untouched */
 #if FOMA_USB_AUDIO
-  ain_on = mv_usb_in(ain);
+  ain_on = host ? 0 : mv_usb_in(ain);
 #endif
 #if FOMA_BLUETOOTH
   btin_on = mv_bt_in(btin);
@@ -196,7 +197,11 @@ void mv_render(int32_t *q23) {
     blk[i] = v;
     q23[i] = g == 4096 ? v : (int32_t)(((int64_t)v * g) >> 12);
   }
-  if (usb_mode == USB_OUT_FIXED) {
+  if (host) { /* to the sound card */
+    if (usb_mode != USB_OUT_OFF) {
+      mv_usbh_push(usb_mode == USB_OUT_FIXED ? blk : q23);
+    }
+  } else if (usb_mode == USB_OUT_FIXED) {
     mv_usb_out(blk); /* the computer records the processed signal at a fixed level */
   } else if (usb_mode == USB_OUT_MASTER) {
     mv_usb_out(q23);
@@ -209,7 +214,11 @@ void mv_render(int32_t *q23) {
                                        : v;
     q23[i] = v << 7;
   }
-  mv_usb_out(q23);
+  if (host) {
+    mv_usbh_push(q23);
+  } else {
+    mv_usb_out(q23);
+  }
 }
 
 /* ---- settings: [magic][length][crc32] then the bytes, at the start of the user partition */
@@ -311,7 +320,24 @@ void mv_setup(void) {
   setup();
   screen_flush();
 }
+/* ---- the USB sound card (usbh.c) */
+void usbh_enable(int on) { mv_usbh_enable(on); }
+void usbh_reconnect(void) { mv_usbh_reconnect(); }
+void usbh_reboot(void) { mv_reboot(); }
+void usbh_info(usbh_info_t *o) {
+  struct mv_usbh_info i;
+  mv_usbh_info(&i);
+  o->state = i.state, o->uac = i.uac, o->bits = i.bits, o->ch = i.ch, o->sync = i.sync, o->variant = i.variant;
+  o->feedback = i.feedback, o->rate = i.rate;
+  for (int k = 0; k < 32; k++) {
+    o->name[k] = i.name[k];
+  }
+  o->pkts = i.pkts, o->under = i.under, o->over = i.over, o->fbn = i.fbn, o->errs = i.errs, o->fb_q16 = i.fb_q16;
+  o->fill = i.fill, o->target = i.target, o->ppm = i.ppm;
+}
+
 void mv_loop(void) {
+  mv_usbh_task();
   input_snapshot();
   loop();
   screen_flush();

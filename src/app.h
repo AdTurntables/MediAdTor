@@ -5,7 +5,7 @@
 #include "fm1.h"
 #include "dsp.h"
 
-#define APP_TITLE "FM1 BT DSP"
+#define APP_TITLE "BT-USB BRUECKE"
 
 /* ---- profiles: 0..4 factory (read-only), 5 CUSTOM, 6..21 USER 01..16 */
 typedef struct {
@@ -41,7 +41,7 @@ typedef struct {
 } settings_t;
 
 /* ---- the running state */
-enum { SCR_MAIN, SCR_EQ, SCR_PROFILES, SCR_SETTINGS, SCR_INFO, SCR_COUNT };
+enum { SCR_MAIN, SCR_EQ, SCR_PROFILES, SCR_SETTINGS, SCR_USB, SCR_INFO, SCR_COUNT };
 enum { BTS_OFF, BTS_STARTING, BTS_WAITING, BTS_CONNECTED, BTS_PLAYING };
 typedef struct {
   settings_t s;
@@ -61,6 +61,8 @@ typedef struct {
   char toast[32];
   uint32_t toast_until;
   int confirm; /* a second SEL confirms (factory reset) */
+  usbh_info_t uh; /* the USB sound card, as last polled */
+  uint32_t uh_at;
 } app_t;
 extern app_t app;
 extern dsp_t dsp;

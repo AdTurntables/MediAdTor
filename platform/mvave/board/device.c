@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 #include "fm1_device.h"
+#include "bridge.h"
 #define REG32(address) (*(volatile uint32_t *)(address))
 static void (*input_scan)(void);
 static FM1_AUDIO_CODE __attribute__((interrupt(""))) void fm1_panel_irq(void)
 {
     REG32(0x10900U) |= 0x4000U;
     if (input_scan) input_scan();
+    mv_usbh_isr(); /* the USB sound card's stream, when the port is a host */
 }
 void fm1_device_start(void (*scan)(void))
 {

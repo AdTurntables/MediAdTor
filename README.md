@@ -1,75 +1,54 @@
-# FM1 BT DSP – Bluetooth-Audioempfänger mit DSP für den M-VAVE FM-1
+# FM1 BT USB – Bluetooth-zu-USB-Soundkarte-Brücke für den M-VAVE FM-1
 
-Custom Firmware, die den M-VAVE FM-1 in einen Bluetooth-Audioempfänger mit digitaler Klangbearbeitung verwandelt.
-Der FM-1 erzeugt dabei **keine eigenen Töne**: kein Synthesizer, keine Samples, keine MIDI-Klangerzeugung.
+Custom Firmware für den M-VAVE FM-1: Der FM-1 empfängt Audio vom Handy per **Bluetooth (A2DP)** und gibt es
+über seinen **USB-C-Anschluss als USB-Host** an eine **USB-Soundkarte** weiter (direkt oder über einen USB-Hub mit
+Netzteil). Der 3,5-mm-Ausgang spielt weiter mit, der EQ/Limiter der Vorgängerfirmware FM1 BT DSP bleibt im Signalweg.
 
 ```
-Handy/Tablet/PC ──Bluetooth A2DP (SBC)──▶ FM-1 ──▶ Eingangsgain ─▶ 5-Band-EQ ─▶ Ausgangsgain ─▶ Limiter
-                                                                                                  │
-                                       3,5-mm-Ausgang ◀── MASTER-Knopf ◀────────────────────────┤
-                                       USB-C (Computer nimmt auf, USB Audio Class) ◀─────────────┘
+Handy ──Bluetooth A2DP──▶ FM-1 ──▶ EQ ─▶ Limiter ─┬─▶ 3,5-mm-Ausgang
+                                                   └─▶ Resampler (44,1 → 44,1/48 kHz, Nachregelung)
+                                                         └─▶ USB-C (Host, Full-Speed) ─▶ [Hub mit Netzteil] ─▶ USB-Soundkarte
 ```
 
-Basis: [foma](https://github.com/konsumer/foma) (Plattform „mvave“ = offizielles M-VAVE-FM1-SDK aus
-[fm1_open](https://github.com/m-vave/fm1_open)); dieses Repo ist ein Branch `btdsp` darauf.
+Basis: FM1 BT DSP (`03_Controller-fuer-MPC/fm1/fm1-btdsp`, foma-Branch `btdsp`), hier Branch `btusb`.
+Der USB-Host-Teil stammt aus [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0, siehe LICENSING.md).
 
-## Status auf einen Blick
+## Status
 
-| Funktion | Quellcode | Kompiliert | Simulation / Host-Test | Auf echter FM-1-Hardware |
-|---|---|---|---|---|
-| BT-Audioempfang (A2DP Sink über SDK) | ✅ | ✅ | ⚠️ nur simulierte Quelle im Emulator | ❌ nicht getestet |
-| Analoger 3,5-mm-Ausgang (24 Bit, MASTER-Knopf) | ✅ | ✅ | ⚠️ Emulator (Browser-Audio) | ❌ nicht getestet |
-| USB-Audio-Ausgang (FM-1 als Aufnahmequelle am PC) | ✅ | ✅ | ❌ (Emulator hat kein USB) | ❌ nicht getestet |
-| Parametrischer 5-Band-EQ (Fixed Point) | ✅ | ✅ | ✅ Host-Tests (5,5 Mio. Prüfungen) + Emulator | ❌ nicht getestet |
-| Klick-freies Umschalten (Glide + Überblendung) | ✅ | ✅ | ✅ Host-Tests | ❌ |
-| Eingangs-/Ausgangsgain, Auto-Headroom, Limiter | ✅ | ✅ | ✅ Host-Tests | ❌ |
-| Peak-Meter, Clip-Anzeige, Gain-Reduction | ✅ | ✅ | ✅ Emulator | ❌ |
-| Profile FLAT/WARM/BRIGHT/BASS/VOCAL/CUSTOM + 16 Speicherplätze | ✅ | ✅ | ✅ Emulator inkl. Neustart | ❌ |
-| UI: Home, EQ-Kurve, Profile, Einstellungen, Systeminfo | ✅ | ✅ | ✅ Emulator | ❌ |
-| CPU-/Underrun-Diagnose (Systeminfo) | ✅ | ✅ | ⚠️ im Emulator ohne Aussagekraft | ❌ |
+| Funktion | PC-Modelltest | Emulator | Echter FM-1 |
+|---|---|---|---|
+| USB-Host einschalten, Computer-Erkennung (dann verweigert) | ✅ | ✅ (nur Anzeige) | ❌ offen |
+| Aufzählen direkt und hinter einem Hub (1 Ebene, Hot-Plug) | ✅ | – | ❌ offen |
+| UAC1 (adaptiv/synchron) und UAC2 (asynchron mit Feedback), 44,1/48 kHz, 16/24 Bit | ✅ | – | ❌ offen |
+| Iso-Streaming, Nachregelung (±1,5 %), Rauschabstand 80–85 dB im Modell | ✅ | – | ❌ offen |
+| USB-Seite (Status, Gerät, Format, Puffer, Fehler) | – | ✅ | ❌ offen |
+| Zurück zu Computer-USB per Neustart (REC 2×) | – | – | ❌ offen |
 
-**Wichtig:** Es wurde nichts auf echter Hardware getestet. Die Firmware-Datei ist gebaut und statisch geprüft
-(siehe [Testbericht](docs/TESTBERICHT.md)); der Hardware-Test ist der nächste Schritt – Anleitung in
-[docs/TESTBERICHT.md](docs/TESTBERICHT.md#3-testplan-für-die-echte-fm-1-hardware).
+**Auf echter Hardware ist nichts getestet.** Testplan: [docs/USB-HOST.md](docs/USB-HOST.md#testplan-am-gerät).
 
 ## Schnellstart
 
 | | |
 |---|---|
-| Firmware-Datei | [`dist/fm1-bt-dsp-0.1.fwsc`](dist/fm1-bt-dsp-0.1.fwsc) (SHA-256 `0ef8ebe7…02d5`, siehe Testbericht) |
-| Bauen | `./build.sh` (Linux/WSL mit Docker) – Details: [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md) |
-| Tests | `./tests/run.sh` |
-| Flashen | über die foma-Webseite (Tab *Install*, Chrome/Edge, WebMIDI) – [Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashen) |
-| Zurück zur Originalfirmware | Tab *Rescue* bzw. M-VAVE Workbench – [Anleitung](docs/BUILD_FLASH_RESTORE.md#4-wiederherstellung-der-originalfirmware) |
+| Firmware-Datei | [`dist/fm1-bt-usb-0.1.fwsc`](dist/fm1-bt-usb-0.1.fwsc) (SHA-256 `f50303cc…5ad5`) |
+| Bauen | `./fm1 build` (Docker, aus WSL) |
+| Tests | `./tests/run.sh` (DSP), `./tests/run_usbh_test.sh` (USB-Host-Modell) |
+| Flashen | foma-Webseite, Tab *Install* (Chrome/Edge) – [Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashen) |
+| Zurück zur Originalfirmware | Tab *Rescue* bzw. M-VAVE Workbench |
 
-Im Alltag: FM-1 einschalten → am Handy nach Bluetooth-Geräten suchen und den FM-1 koppeln → Musik starten.
-Der Klang lässt sich mit dem PRESETS-Encoder durch die Profile schalten, PLAY schaltet A/B gegen das
-unbearbeitete Signal.
+Bedienung: GLO → *Einstellungen* → *USB-Soundkarte* (oder GLO zweimal) öffnet die Seite **USB-SOUNDKARTE**.
+Computer abziehen, Hub/Soundkarte anstecken, **SEL** schaltet den USB-Host ein (nochmal SEL = neu verbinden).
+**REC 2×** startet den FM-1 neu und gibt den USB-Anschluss wieder dem Computer.
 
 ## Dokumentation
 
-- [docs/TECHNIK.md](docs/TECHNIK.md) – Bestandsaufnahme (Hardware, SDK, verifizierte APIs), Signalweg, Bluetooth, USB-Audio, Equalizer, Ressourcen
-- [docs/BEDIENUNG.md](docs/BEDIENUNG.md) – Tastenbelegung, Bildschirme, Soundprofile
-- [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md) – Toolchain, Bauen, Flashen, Wiederherstellung
-- [docs/TESTBERICHT.md](docs/TESTBERICHT.md) – was tatsächlich geprüft wurde, und der Testplan für die Hardware
+- [docs/USB-HOST.md](docs/USB-HOST.md) – USB-Host: Aufbau, Hardware, Testplan, offene Punkte
+- [docs/TECHNIK.md](docs/TECHNIK.md), [docs/BEDIENUNG.md](docs/BEDIENUNG.md), [docs/TESTBERICHT.md](docs/TESTBERICHT.md) – von FM1 BT DSP (EQ, Bluetooth, Bedienung)
+- [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md) – Bauen, Flashen, Wiederherstellung
 - [docs/FOMA_README.md](docs/FOMA_README.md) – die README der foma-Basis
-
-## Projektstruktur
-
-```
-src/dsp.c, dsp.h        Fixed-Point-DSP: Biquad-Design (CORDIC), EQ-Kette, Glide/Überblendung, Limiter, EQ-Kurve
-src/dsp_tables.h        generierte Konstanten (tools/gen_dsp_tables.py)
-src/main.c              audio() (Signalweg), Bluetooth-Verwaltung, Einstellungen/Profile, setup()/loop()
-src/ui.c                Bildschirme und Bedienung
-src/presets.c           Werks-Soundprofile
-src/app.h               gemeinsame Typen
-tests/test_dsp.c        Host-Tests gegen eine Double-Precision-Referenz
-platform/               foma-Plattform (minimal erweitert, siehe docs/TECHNIK.md §7)
-tools/build.py          foma-Build (+ Option hires_out)
-dist/                   gebaute Firmware
-```
 
 ## Lizenz
 
-GPL-3.0-only wie foma. `platform/mvave` ist M-VAVEs Code (GPLv3 mit SDK-Linking-Exception, die Bibliothek
-unter deren Binärlizenz, nur für FM-1-Geräte). Privates, nicht-kommerzielles Projekt. Flashen auf eigenes Risiko.
+GPL-3.0-only wie foma; `platform/mvave/usbh.c` ist MPL-2.0 (felucca-bsp). `platform/mvave` ist M-VAVEs Code
+(GPLv3 mit SDK-Linking-Exception, die Bibliothek unter deren Binärlizenz, nur für FM-1-Geräte).
+Privates, nicht-kommerzielles Projekt. Flashen auf eigenes Risiko.

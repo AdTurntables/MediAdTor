@@ -50,4 +50,22 @@ int mv_ble_disconnect(void);
 int mv_ble_forget(void);
 void mv_ble_status(uint8_t *role, uint8_t *state, uint8_t *count, uint8_t *error, uint8_t *pending);
 int mv_ble_device(unsigned i, char name[25], int8_t *rssi, uint8_t *midi);
+/* USB host to a USB sound card (usbh.c) */
+enum { MV_UH_OFF, MV_UH_WAIT, MV_UH_ENUM, MV_UH_HUB, MV_UH_RUN, MV_UH_NOAUDIO, MV_UH_LOWSPEED, MV_UH_PC };
+struct mv_usbh_info {
+  uint8_t state, uac, bits, ch, sync, variant, feedback; /* sync: 1 async, 2 adaptive, 3 sync */
+  uint32_t rate;
+  char name[32];
+  uint32_t pkts, under, over, fbn, errs, fb_q16;
+  uint16_t fill, target; /* frames */
+  int32_t ppm;           /* the resampler's correction */
+};
+void mv_usbh_enable(int on); /* control task: 1 makes the port a host (once; back only by a restart) */
+void mv_usbh_reconnect(void);
+int mv_usbh_active(void);
+void mv_usbh_task(void); /* control task, every pass */
+void mv_usbh_info(struct mv_usbh_info *i);
+void mv_usbh_push(const int32_t *q23); /* audio ISR: a block, L R, Q23 */
+void mv_usbh_isr(void);                /* the panel interrupt (10 kHz), RAM code */
+void mv_reboot(void);
 #endif

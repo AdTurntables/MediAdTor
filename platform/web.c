@@ -141,6 +141,14 @@ uint32_t master_knob(void) { return web_master_v; }
 uint32_t battery_raw(void) { return 0; }
 #if FOMA_HIRES_OUT
 void usb_out_mode(int mode) { (void)mode; }
+static int web_uh;
+void usbh_enable(int on) { web_uh = on ? UH_WAIT : UH_OFF; }
+void usbh_reconnect(void) {}
+void usbh_info(usbh_info_t *i) {
+  *i = (usbh_info_t){0};
+  i->state = (uint8_t)web_uh;
+}
+void usbh_reboot(void) { web_uh = UH_OFF; }
 #endif
 static uint32_t web_blocks;
 void audio_stats(audio_stats_t *s) { *s = (audio_stats_t){0}; s->blocks = web_blocks; }

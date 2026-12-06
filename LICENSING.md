@@ -38,6 +38,13 @@ terms (FM-1 devices only), as `platform/mvave/LICENSE.md` and `platform/mvave/TH
 and `bridge.h` are foma's; `tools/mvpack.py` is a Python port of fm1_open's `sdk/Package.cs` (MIT, kagaimiq and
 M-VAVE).
 
+`platform/mvave/usbh.c` (the USB host to a sound card, on the "mvave" platform) is MPL-2.0: it is built on
+[felucca-bsp](https://github.com/hugelton/felucca-bsp)'s USB MIDI host (`chip/usb_host.c`, `chip/fm1_usb.h`,
+commit 1469240; Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments, and Adrien Tibi
+(Recursive Field Instruments) and Kerem Kilic (Ellic Studio), ported from Melodee, as felucca-bsp's NOTICE says). The audio streaming, the resampler and the
+SIE take-over from M-VAVE's library are new in this project and under the same MPL-2.0; `tests/usbh_test.c` and
+`tests/usbh_test_hw.h` too.
+
 ## Third-party material
 
 | What                                                                                      | Licence     | Where                                           |
