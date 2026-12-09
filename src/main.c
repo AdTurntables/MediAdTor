@@ -80,6 +80,8 @@ static void sanitize(settings_t *s) {
   s->out_gain2 = s->out_gain2 < -48 ? -48 : s->out_gain2 > 12 ? 12
                                                               : s->out_gain2;
   s->sel_band = s->sel_band < EQ_BANDS ? s->sel_band : 0;
+  s->bt_auto = s->bt_auto ? 1 : 0;
+  s->lang = s->lang < LANG_COUNT ? s->lang : LANG_EN;
   s->usb_pair = s->usb_pair < 8u || s->usb_pair == USB_PAIR_ALL ? s->usb_pair : 0;
 }
 void app_changed(void) {
@@ -157,7 +159,7 @@ static const eq_set_t *profile_set(int p) {
 void app_load_profile(int p) {
   char nm[12];
   if (!profile_valid(p)) {
-    app_toast("Platz ist leer");
+    app_toast(L("Slot is empty", "Platz ist leer"));
     return;
   }
   app.s.work = *profile_set(p);
@@ -170,7 +172,7 @@ void app_load_profile(int p) {
 }
 void app_store_profile(int p) {
   if (p < PROFILE_CUSTOM || p >= PROFILE_COUNT) {
-    app_toast("Werksprofil: nur lesen");
+    app_toast(L("Factory profile: read only", "Werksprofil: nur lesen"));
     return;
   }
   if (p == PROFILE_CUSTOM) {
@@ -182,14 +184,18 @@ void app_store_profile(int p) {
   app.s.profile = (uint8_t)p;
   app.s.modified = 0;
   app_save_now();
-  app_toast(app.save_rc == 0 ? "Gespeichert" : "Speichern fehlgeschlagen");
+  app_toast(app.save_rc == 0 ? L("Saved", "Gespeichert") : L("Saving failed", "Speichern fehlgeschlagen"));
 }
 void app_factory_reset(void) {
+  int hold = app.bt_hold, lang = app.s.lang;
   defaults(&app.s);
+  app.s.lang = (uint8_t)lang; /* (the language stays: the user reads it) */
   app_apply(1);
-  app_bt_set(app.s.bt_on);
+  if (!hold) { /* (waiting for SEL: the reset is no yes) */
+    app_bt_set(app.s.bt_on);
+  }
   app_save_now();
-  app_toast("Werkseinstellungen");
+  app_toast(L("Factory settings", "Werkseinstellungen"));
 }
 
 /* ---- Bluetooth: the SDK runs the stack (pairing, A2DP, its own reconnection); we switch it and watch it */
@@ -200,15 +206,25 @@ static int bt_want = -1; /* an enable still to be accepted */
 static uint32_t bt_restart_at;
 void app_bt_set(int on) {
   app.s.bt_on = (uint8_t)!!on;
+  app.bt_hold = 0; /* switched by hand: that is the yes */
   bt_want = on ? BT_FEATURES : 0;
+}
+void app_bt_confirm(void) {
+  if (!app.bt_hold) {
+    return;
+  }
+  app.bt_hold = 0;
+  bt_want = BT_FEATURES;
+  app_toast(L("Bluetooth starting", "Bluetooth startet"));
 }
 void app_bt_restart(void) {
   if (!app.s.bt_on) {
     return;
   }
+  app.bt_hold = 0;
   bt_want = 0;
   bt_restart_at = millis() + 1500;
-  app_toast("Bluetooth startet neu");
+  app_toast(L("Bluetooth restarting", "Bluetooth startet neu"));
 }
 static void bt_poll(void) {
 #if FOMA_BLUETOOTH
@@ -232,7 +248,7 @@ static void bt_poll(void) {
   bt_status(&st);
   app.bt_feat = st.features, app.bt_ready = st.ready;
   int was = app.bt_state, now;
-  if (!app.s.bt_on || bt_restart_at) {
+  if (!app.s.bt_on || bt_restart_at || app.bt_hold) {
     now = BTS_OFF;
   } else if (!st.ready) {
     now = BTS_STARTING;
@@ -275,7 +291,12 @@ void setup(void) {
   app.screen = SCR_MAIN;
   app.cursor[SCR_PROFILES] = app.s.profile;
   app_apply(0);
-  app_bt_set(app.s.bt_on); /* early: the radio's start pauses the sound once */
+  if (app.s.bt_on && !app.s.bt_auto) {
+    app.bt_hold = 1, bt_want = 0; /* the radio stays off until SEL: a phone that knows the FM-1 would connect by
+                                   * itself and leave the device it was playing to */
+  } else {
+    app_bt_set(app.s.bt_on); /* early: the radio's start pauses the sound once */
+  }
   bt_poll();
   ui_init();
 }

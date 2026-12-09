@@ -149,11 +149,22 @@ void usbh_enable(int on) {
   web_uh_at = millis();
 }
 void usbh_reconnect(void) { usbh_enable(1); }
+/* btdsp: web_uh_sim(state) from the page's console shows a state of the USB page (UH_*; 5 = a failed device) */
+static int web_uh_force = -1;
+EXPORT(web_uh_sim)
+void web_uh_sim(int state) { web_uh_force = state; }
 void usbh_info(usbh_info_t *i) {
-  static const char NAME[] = "Emulator 4-Kanal";
+  static const char NAME[] = "Emulator 4-ch";
   *i = (usbh_info_t){0};
   if (web_uh == UH_WAIT && millis() - web_uh_at > 2000u) {
     web_uh = UH_RUN;
+  }
+  if (web_uh_force >= 0) {
+    i->state = (uint8_t)web_uh_force, i->hubs = 3;
+    if (web_uh_force == UH_NOAUDIO) {
+      i->diag = UD_FORMAT, i->diag_depth = 3, i->diag_port = 2, i->vid = 0x1209, i->pid = 0x0001;
+    }
+    return;
   }
   i->state = (uint8_t)web_uh;
   if (web_uh == UH_RUN) {

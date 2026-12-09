@@ -1,6 +1,7 @@
 {
-  "name": "FM1 BT USB",
-  "version": "0.4",
+  "name": "MediAdTor",
+  "bt_name": "MediAdTor",
+  "version": "0.6",
   "identity": "FM-1_94",
   "platform": "mvave",
   "options": {

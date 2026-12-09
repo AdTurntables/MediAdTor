@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* The USB sound card host (platform/mvave/usbh.c) on the PC, against a model of the SIE, a hub and two cards:
  *   A  UAC 1, adaptive, 16 and 24 bit, 44.1 / 48 kHz (a CM108-like dongle)
- *   B  UAC 2, asynchronous with explicit feedback, 24 bit, 48 kHz only (an XMOS-like interface)
+ *   B  UAC 2, asynchronous with explicit feedback, 24 bit, 48 kHz only
  * It checks the enumeration (direct and behind a hub), the choice of alternate setting and rate, the class requests,
  * and 20 s of streaming: packet sizes, the card's buffer, the ring's fill, underruns, and the signal (SNR of a sine).
  * It does not test the controller itself: the register sequences need the FM-1 (see docs/USB-HOST.md).
@@ -40,6 +40,7 @@ typedef struct {
   const char *product;
   int uac2, rates_ok[2]; /* 44100, 48000 */
   uint32_t rate, ep_rate;
+  uint32_t says; /* a UAC 2 clock that answers GET_CUR with this, whatever it runs at */
   /* hub */
   int ports, port_pow[8], port_en[8], c_conn[8], c_reset[8], port_dev[8];
   uint32_t set_cur, get_cur;
@@ -49,6 +50,8 @@ typedef struct {
 #define NDEV 7
 static dev_t_ dv[NDEV];
 static int root = -1, dflt = -1; /* device on the root port, device at address 0 */
+static int addr0_clash, port_offs, tx_badaddr; /* two devices at address 0; ports disabled; packets to a wrong address */
+static int card; /* the streaming card's index */
 
 static const uint8_t CFG_A[] = {
     9, 2, 0, 0, 2, 1, 0, 0x80, 50,
@@ -84,7 +87,7 @@ static const uint8_t CFG_B[] = {
     8, 0x25, 1, 0, 0, 0, 0, 0,
     7, 5, 0x82, 0x11, 3, 0, 1,                         /* IN iso feedback */
 };
-/* card C: UAC 2, 48 kHz, async with feedback, a stereo and a four-channel setting (as the Z2's four outputs) */
+/* card C: UAC 2, 48 kHz, async with feedback, a stereo and a four-channel setting (four outputs) */
 static const uint8_t CFG_C[] = {
     9, 2, 0, 0, 2, 1, 0, 0x80, 50,
     8, 0x0B, 0, 2, 1, 0, 0x20, 0,
@@ -152,12 +155,26 @@ volatile uint32_t *hw_reg(uint32_t a) {
 #define EP4_CNT misc[(0x11834u - 0x11808u) / 4u]
 #define EP0_CNTR misc[0]
 
+/* the device is plugged in, and so is every hub above it, their ports powered and enabled */
+static int reach(int i) {
+  if (i == root) {
+    return dv[i].present;
+  }
+  for (int j = 0; j < NDEV; j++) {
+    for (int p = 1; p < 8; p++) {
+      if (i > 0 && j != i && dv[j].kind == K_HUB && dv[j].port_dev[p] == i) {
+        return dv[i].present && dv[j].port_pow[p] && dv[j].port_en[p] && reach(j);
+      }
+    }
+  }
+  return 0;
+}
 static dev_t_ *by_addr(int a) {
   if (a == 0) {
-    return dflt >= 0 && now_us >= dv[dflt].awake_us ? &dv[dflt] : 0;
+    return dflt >= 0 && reach(dflt) && now_us >= dv[dflt].awake_us ? &dv[dflt] : 0;
   }
   for (int i = 0; i < NDEV; i++) {
-    if (dv[i].present && dv[i].addr == a && i != dflt) {
+    if (reach(i) && dv[i].addr == a && i != dflt) {
       return &dv[i];
     }
   }
@@ -229,14 +246,23 @@ static void do_setup(void) {
         d->c_conn[p] = 1;
       }
     } else if (rq == 3 && val == 4) { /* reset: the device on the port goes to address 0 */
-      if (d->port_dev[p]) {
+      if (d->port_dev[p] && dv[d->port_dev[p]].present) {
         dev_t_ *c = &dv[d->port_dev[p]];
+        if (dflt >= 0 && dflt != d->port_dev[p] && dflt != root) { /* (a disabled port takes its device from dflt) */
+          addr0_clash++;
+        }
         c->addr = 0, c->cfg = 0;
         c->awake_us = now_us + (uint64_t)c->wake_ms * 1000u;
         dflt = d->port_dev[p];
         d->port_en[p] = 1;
       }
       d->c_reset[p] = 1;
+    } else if (rq == 1 && val == 1) { /* PORT_ENABLE off: the device behind it hears nothing more */
+      d->port_en[p] = 0;
+      port_offs++;
+      if (dflt == d->port_dev[p]) {
+        dflt = -1;
+      }
     } else if (rq == 1 && val == 20) {
       d->c_reset[p] = 0;
     } else if (rq == 1 && val == 16) {
@@ -253,7 +279,8 @@ static void do_setup(void) {
   } else if (d->kind == K_CARD && d->uac2 && rt == 0x21 && rq == 1 && (val >> 8) == 1) {
     out_pending = len;
   } else if (d->kind == K_CARD && d->uac2 && rt == 0xA1 && rq == 1 && (val >> 8) == 1) {
-    uint8_t b[4] = {(uint8_t)d->rate, (uint8_t)(d->rate >> 8), (uint8_t)(d->rate >> 16), 0};
+    uint32_t gr = d->says ? d->says : d->rate;
+    uint8_t b[4] = {(uint8_t)gr, (uint8_t)(gr >> 8), (uint8_t)(gr >> 16), 0};
     d->get_cur++;
     reply(b, 4, len);
   } else {
@@ -340,6 +367,7 @@ static void sie_wr(uint32_t r, uint32_t v) {
         tx_pending = 0;
       }
       if (v & 0x01u) {
+        tx_badaddr += faddr != dv[card].addr;
         tx_pending = 1;
         tx_len = (int)EP4_CNT;
       }
@@ -390,7 +418,6 @@ static uint32_t sie_rd(uint32_t r) {
 /* ------------------------------------------------------------------------------- the simulation --- */
 static double fm_rate = 44118.0, sine_hz = 997.0, fm_phase_t; /* the FM-1's true rate; time of its next block */
 static uint64_t fm_samples;
-static int card; /* the streaming card's index */
 static double card_acc; /* async: frames the card consumed, fraction */
 
 static void card_frame(void) {
@@ -506,6 +533,7 @@ static void reset_world(void) {
   card_buf = 0, card_acc = 0, card_buf_min = 1e9, card_buf_max = -1e9, cap_n = 0;
   fm_phase_t = 0, fm_samples = 0;
   root = dflt = -1;
+  port_offs = 0;
   cap_ch = 0;
   memset(nz, 0, sizeof nz);
   memset(dv, 0, sizeof dv);
@@ -545,6 +573,60 @@ static void stream_check(const char *what, double fs_nominal, double card_true, 
   if (uh.sync == 1u) {
     CHECK(card_buf_max - card_buf_min < 6, "async card buffer drifts %.0f..%.0f", card_buf_min, card_buf_max);
   }
+}
+
+/* device i pulled from port p of hub h, and put back (as new: no address, and if a hub its ports off) */
+static void unplug(int h, int p, int i) {
+  dv[i].present = 0;
+  dv[h].port_en[p] = 0, dv[h].c_conn[p] = 1;
+  if (dflt == i) {
+    dflt = -1;
+  }
+}
+static void fresh(int i) {
+  dv[i].addr = 0, dv[i].cfg = 0, dv[i].alt = 0;
+  memset(dv[i].port_pow, 0, sizeof dv[i].port_pow);
+  memset(dv[i].port_en, 0, sizeof dv[i].port_en);
+  memset(dv[i].c_conn, 0, sizeof dv[i].c_conn);
+  for (int p = 1; p < 8; p++) {
+    if (dv[i].kind == K_HUB && dv[i].port_dev[p]) {
+      fresh(dv[i].port_dev[p]);
+    }
+  }
+}
+static void replug(int h, int p, int i) {
+  fresh(i);
+  dv[i].present = 1;
+  dv[h].c_conn[p] = 1;
+}
+/* the playing card (or a hub above it) is unplugged from port p of hub h: the stream stops within the second, the
+ * hub is waited on; plugged in again it plays again */
+static void unplug_check(const char *what, int h, int p, int i, int hubs_left) {
+  struct mv_usbh_info inf;
+  uint32_t ms = 0, pk;
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && mv_usbh_playing(), "%s: not playing before the unplug (state %u)", what, inf.state);
+  unplug(h, p, i);
+  while (mv_usbh_playing() && ms < 1000u) {
+    run_task_ms(1);
+    ms++;
+  }
+  run_task_ms(2); /* (the task takes note) */
+  mv_usbh_info(&inf);
+  CHECK(!mv_usbh_playing() && inf.state == MV_UH_HUB, "%s: unplug not noticed, state %u", what, inf.state);
+  CHECK(ms <= 300u, "%s: unplug noticed after %u ms", what, ms);
+  run_task_ms(1500);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_HUB && inf.hubs == hubs_left, "%s: unplugged: state %u hubs %u", what, inf.state, inf.hubs);
+  replug(h, p, i);
+  run_task_ms(4000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && mv_usbh_playing() && inf.diag == 0, "%s: replug: state %u diag %u", what, inf.state, inf.diag);
+  CHECK(uh.dev == dv[card].addr && dv[card].cfg == 1 && dv[card].alt, "%s: replug: card addr %d alt %d", what, dv[card].addr, dv[card].alt);
+  pk = packets;
+  run_task_ms(1000);
+  CHECK(packets - pk >= 995u, "%s: replug: %u packets in a second", what, packets - pk);
+  printf("  %s: noticed after %u ms, plays again\n", what, ms);
 }
 
 int main(void) {
@@ -605,8 +687,8 @@ int main(void) {
 
   /* 4. card B (UAC 2, 48 kHz only, async with feedback, its clock +80 ppm) directly, FM-1 +200 ppm */
   reset_world();
-  dev_init(0, K_CARD, cfgb, sizeof CFG_B, "XMOS Interface");
-  dv[0].uac2 = 1, dv[0].rates_ok[1] = 1, dv[0].rate = 48000;
+  dev_init(0, K_CARD, cfgb, sizeof CFG_B, "Async Interface");
+  dv[0].uac2 = 1, dv[0].rates_ok[1] = 1, dv[0].rate = 48000, card_rate_true = 48000;
   root = 0, card = 0;
   fm_rate = 44118.0 * (1 + 200e-6);
   mv_usbh_enable(1);
@@ -671,8 +753,8 @@ int main(void) {
   dv[0].ports = 4;
   dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
   dv[1].ports = 2;
-  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Traktor Kontrol Z2");
-  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Quad Interface");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, card_rate_true = 48000;
   dv[0].port_dev[2] = 1, dv[1].port_dev[1] = 2;
   root = 0, card = 2;
   fm_rate = 44118.0;
@@ -683,7 +765,7 @@ int main(void) {
   mv_usbh_info(&inf);
   CHECK(inf.state == MV_UH_RUN, "two hubs: state %u", inf.state);
   CHECK(inf.hubs == 2 && inf.ch == 4 && dv[2].alt == 2, "two hubs: hubs %u ch %u alt %d", inf.hubs, inf.ch, dv[2].alt);
-  CHECK(!strcmp(inf.name, "Traktor Kontrol Z2"), "name '%s'", inf.name);
+  CHECK(!strcmp(inf.name, "Quad Interface"), "name '%s'", inf.name);
   stream_check("C 2 hubs 48k/24 out 3/4", 48000, 48000 * (1 - 40e-6), 47, 49, 24);
   CHECK(nz[2] > 100000 && nz[3] > 100000 && nz[0] == 0 && nz[1] == 0, "3/4: channels %u %u %u %u", nz[0], nz[1], nz[2], nz[3]);
   memset(nz, 0, sizeof nz);
@@ -711,8 +793,8 @@ int main(void) {
   dv[0].ports = 4;
   dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
   dv[1].ports = 2;
-  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Late Z2");
-  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Late Quad");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, card_rate_true = 48000;
   dv[0].port_dev[4] = 1, dv[1].port_dev[2] = 2;
   dv[1].present = 0;
   root = 0, card = 2;
@@ -724,7 +806,7 @@ int main(void) {
   dv[0].c_conn[4] = 1;
   run_task_ms(3000);
   mv_usbh_info(&inf);
-  CHECK(inf.state == MV_UH_RUN && inf.hubs == 2 && !strcmp(inf.name, "Late Z2"), "hub plugged into a hub: state %u hubs %u", inf.state, inf.hubs);
+  CHECK(inf.state == MV_UH_RUN && inf.hubs == 2 && !strcmp(inf.name, "Late Quad"), "hub plugged into a hub: state %u hubs %u", inf.state, inf.hubs);
   printf("ok  an interface with its own hub plugged into a waiting hub\n");
 
   /* 10. a big hub (two hub chips in a row) and an interface with its own hub: three levels, the card plays */
@@ -733,8 +815,8 @@ int main(void) {
     dev_init(k, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
     dv[k].ports = 4;
   }
-  dev_init(3, K_CARD, cfgc, sizeof CFG_C, "Z2 behind 3 hubs");
-  dv[3].uac2 = 1, dv[3].rates_ok[1] = 1, dv[3].rate = 48000;
+  dev_init(3, K_CARD, cfgc, sizeof CFG_C, "Quad behind 3 hubs");
+  dv[3].uac2 = 1, dv[3].rates_ok[1] = 1, dv[3].rate = 48000, card_rate_true = 48000;
   dv[0].port_dev[4] = 1, dv[1].port_dev[3] = 2, dv[2].port_dev[1] = 3;
   root = 0, card = 3;
   mv_usbh_enable(1);
@@ -768,14 +850,14 @@ int main(void) {
   dv[0].ports = 4;
   dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
   dv[1].ports = 2;
-  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Sleepy Z2");
-  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, dv[2].wake_ms = 80;
+  dev_init(2, K_CARD, cfgc, sizeof CFG_C, "Sleepy Quad");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, card_rate_true = 48000, dv[2].wake_ms = 80;
   dv[0].port_dev[2] = 1, dv[1].port_dev[1] = 2;
   root = 0, card = 2;
   mv_usbh_enable(1);
   run_task_ms(4000);
   mv_usbh_info(&inf);
-  CHECK(inf.state == MV_UH_RUN && !strcmp(inf.name, "Sleepy Z2"), "slow card: state %u diag %u", inf.state, inf.diag);
+  CHECK(inf.state == MV_UH_RUN && !strcmp(inf.name, "Sleepy Quad"), "slow card: state %u diag %u", inf.state, inf.diag);
   printf("ok  a card slow to wake after its reset\n");
 
   /* 13. a card that never answers: the page names the step, the level and the port */
@@ -792,7 +874,91 @@ int main(void) {
   CHECK(inf.state == MV_UH_HUB && inf.diag == MV_UD_NOANSWER && inf.diag_depth == 1 && inf.diag_port == 3,
         "silent card: state %u diag %u level %u port %u", inf.state, inf.diag, inf.diag_depth, inf.diag_port);
   CHECK(uh.retries == 5, "retries %u", uh.retries);
+  CHECK(!dv[0].port_en[3] && port_offs >= 3, "silent card: its port left on (%d disabled)", port_offs);
   printf("ok  a silent card: diagnosed (no answer, level 1 port 3), tried again 5 times\n");
+
+  /* 14. the card behind a hub is unplugged while it plays (the hub stays), then plugged in again; twice */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_CARD, cfga, sizeof CFG_A, "USB Audio Device");
+  dv[1].rates_ok[0] = dv[1].rates_ok[1] = 1;
+  dv[0].port_dev[3] = 1;
+  root = 0, card = 1;
+  mv_usbh_enable(1);
+  run_task_ms(5000);
+  unplug_check("one hub", 0, 3, 1, 1);
+  unplug_check("one hub, again", 0, 3, 1, 1);
+  printf("ok  card unplugged behind a hub and plugged in again\n");
+
+  /* 15. the same behind two hubs (card B: with feedback), and behind three: the card, then the hub in the middle */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[1].ports = 2;
+  dev_init(2, K_CARD, cfgb, sizeof CFG_B, "Async Interface");
+  dv[2].uac2 = 1, dv[2].rates_ok[1] = 1, dv[2].rate = 48000, card_rate_true = 48000;
+  dv[0].port_dev[2] = 1, dv[1].port_dev[1] = 2;
+  root = 0, card = 2;
+  mv_usbh_enable(1);
+  run_task_ms(5000);
+  unplug_check("two hubs", 1, 1, 2, 2);
+  unplug_check("two hubs, the second hub", 0, 2, 1, 1);
+  reset_world();
+  for (int k = 0; k < 3; k++) {
+    dev_init(k, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+    dv[k].ports = 4;
+  }
+  dev_init(3, K_CARD, cfgc, sizeof CFG_C, "Quad behind 3 hubs");
+  dv[3].uac2 = 1, dv[3].rates_ok[1] = 1, dv[3].rate = 48000, card_rate_true = 48000;
+  dv[0].port_dev[4] = 1, dv[1].port_dev[3] = 2, dv[2].port_dev[1] = 3;
+  root = 0, card = 3;
+  mv_usbh_enable(1);
+  run_task_ms(5000);
+  unplug_check("three hubs", 2, 1, 3, 3);
+  unplug_check("three hubs, the hub in the middle", 0, 4, 1, 1);
+  unplug_check("three hubs, the card again", 2, 1, 3, 3);
+  printf("ok  card (and a hub above it) unplugged behind two and three hubs\n");
+
+  /* 16. a silent device on port 1, a good card on port 2 of the same hub: the silent one's port is switched off
+   *     before the next port is reset (never two devices at address 0), the card plays, no stale diagnosis */
+  reset_world();
+  dev_init(0, K_HUB, CFG_HUB, sizeof CFG_HUB, 0);
+  dv[0].ports = 4;
+  dev_init(1, K_CARD, cfga, sizeof CFG_A, "Mute");
+  dv[1].wake_ms = 100000;
+  dev_init(2, K_CARD, cfga, sizeof CFG_A, "Good Card");
+  dv[2].rates_ok[0] = dv[2].rates_ok[1] = 1;
+  dv[0].port_dev[1] = 1, dv[0].port_dev[2] = 2;
+  root = 0, card = 2;
+  mv_usbh_enable(1);
+  run_task_ms(4000);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && !strcmp(inf.name, "Good Card"), "silent + good card: state %u diag %u", inf.state, inf.diag);
+  CHECK(!dv[0].port_en[1] && dv[0].port_en[2] && port_offs == 3, "silent port: en %d, %d disabled", dv[0].port_en[1], port_offs);
+  CHECK(inf.diag == 0, "stale diag %u while the card plays", inf.diag);
+  stream_check("A beside a silent device", 44100, 44100, 44, 45, 24);
+  unplug_check("beside a silent device", 0, 2, 2, 1);
+  printf("ok  a silent device and a good card on one hub: the silent port off, the card plays\n");
+
+  /* 17. card B stays at 48 kHz but answers 44.1 kHz (data at 44.1 would play too high and crackle): its feedback
+   * says 48 frames a millisecond, and the stream follows */
+  reset_world();
+  dev_init(0, K_CARD, cfgb, sizeof CFG_B, "Liar");
+  dv[0].uac2 = 1, dv[0].rates_ok[1] = 1, dv[0].rate = 48000, dv[0].says = 44100;
+  root = 0, card = 0;
+  fm_rate = 44118.0;
+  card_rate_true = 48000;
+  mv_usbh_enable(1);
+  run_task_ms(2700);
+  mv_usbh_info(&inf);
+  CHECK(inf.state == MV_UH_RUN && inf.rate == 48000, "liar: state %u rate %u, the feedback was not followed", inf.state, inf.rate);
+  printf("  a card at 48 kHz that says 44.1: followed, %u feedback values\n", inf.fbn);
+  printf("ok  a card that runs at another rate than it says\n");
+
+  CHECK(addr0_clash == 0, "two devices at address 0 (%d times)", addr0_clash);
+  CHECK(tx_badaddr == 0, "%d packets sent to another address than the card's", tx_badaddr);
 
   printf("all usbh tests passed\n");
   return 0;

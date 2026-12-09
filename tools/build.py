@@ -98,8 +98,11 @@ def config():
   m = re.fullmatch(r"(\d+)\.(\d+)(\.\d+)?(-[A-Za-z0-9]+)?", c.get("version", ""))
   if not m:
     raise BuildError('firmware.json: "version" must look like 0.1, 1.2.3 or 0.1-beta')
-  if not re.fullmatch(r"[A-Z0-9 _.+-]{1,16}", c.get("name", "")):
-    raise BuildError('firmware.json: "name" must be 1..16 capitals, digits, spaces or _.+-')
+  if not re.fullmatch(r"[A-Za-z0-9 _.+-]{1,16}", c.get("name", "")):
+    raise BuildError('firmware.json: "name" must be 1..16 letters, digits, spaces or _.+-')
+  bt = c.get("bt_name", "")
+  if bt and not re.fullmatch(r"[ -~]{1,13}", bt):  # (it takes the place of the SDK's "FM1 Community": 13 at most)
+    raise BuildError('firmware.json: "bt_name" must be 1..13 printable ASCII characters')
   c["platform"] = c.get("platform", "felucca")
   if c["platform"] not in PLATFORMS:
     raise BuildError(f'firmware.json: "platform" must be one of {", ".join(PLATFORMS)}')
@@ -139,6 +142,7 @@ def build_wasm(cfg):
       *INCLUDES,
       f'-DAPP_NAME="{cfg["name"]}"',
       f'-DAPP_VER="{cfg["version"]}"',
+      f'-DAPP_BT_NAME="{cfg.get("bt_name") or "FM1 Community"}"',
       *cfg["defines"],
       "-Wl,--no-entry",
       "-Wl,-z,stack-size=1048576",
@@ -383,7 +387,7 @@ MV_KEEP = ["connectivity_wl82_bluetooth_start", "audio_app_bluetooth_open", "bt_
 def build_mvave(cfg):
   out = OUT / "mvave"
   out.mkdir(parents=True, exist_ok=True)
-  common = [*MV_FLAGS, f'-DAPP_NAME="{cfg["name"]}"', f'-DAPP_VER="{cfg["version"]}"', *cfg["defines"]]
+  common = [*MV_FLAGS, f'-DAPP_NAME="{cfg["name"]}"', f'-DAPP_VER="{cfg["version"]}"', f'-DAPP_BT_NAME="{cfg.get("bt_name") or "FM1 Community"}"', *cfg["defines"]]
   bid = cfg["product"].encode().ljust(32, b"\0")[:32]
   (out / "build_identity.c").write_text(
     '#include "layout.h"\n'
@@ -396,7 +400,8 @@ def build_mvave(cfg):
   objs, cmds = [], []
   for i, (s, inc) in enumerate(units):
     objs.append(out / f"{i}_{s.stem}.o")
-    cmds.append(("cc", *common, *inc, "-c", s, "-o", objs[-1]))
+    size_opt = ["-Os"] if s.name == "ui.c" else []  # the screens: small rather than fast (the flash is nearly full)
+    cmds.append(("cc", *common, *size_opt, *inc, "-c", s, "-o", objs[-1]))
   tc_all(*cmds)
   ld = (MV / "sdk/config/linker.ld.in").read_text()
   ld = ld.replace("@SBC_DECODER@", "sbc_decoder\n").replace("@ACL_TX_EXTRA@", " + 1024").replace("@ACL_RX_EXTRA@", " + 4096")
@@ -416,6 +421,11 @@ def build_mvave(cfg):
     (out / f"{p}.bin").unlink(missing_ok=True)
   tc_all(*[("objcopy", "-O", "binary", "-j", f".{p}", elf, out / f"{p}.bin") for p in parts])
   app = b"".join((out / f"{p}.bin").read_bytes() for p in parts if (out / f"{p}.bin").exists())
+  if cfg.get("bt_name"):  # the Bluetooth name: M-VAVE's library has it as a constant string, replaced in place
+    old = b"FM1 Community\0"
+    if app.count(old) != 1:
+      raise BuildError(f"bt_name: the SDK's Bluetooth name was found {app.count(old)} times, not once")
+    app = app.replace(old, cfg["bt_name"].encode().ljust(len(old), b"\0"))
 
   def size(sect):
     m = re.search(r"^\s*\d+\s+\." + sect + r"\s+([0-9a-f]+)", tc("objdump", "-h", elf), re.MULTILINE)

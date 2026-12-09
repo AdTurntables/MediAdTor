@@ -1,5 +1,7 @@
 # Testbericht
 
+> Test report of the predecessor firmware *FM1 BT DSP* 0.1 (German, 17.11.2026), before any hardware test. Current status: [README](../README.md#status).
+
 Stand: 17.11.2026, Version 0.1. **Auf echter FM-1-Hardware wurde nichts getestet.**
 
 Legende: **I** = im Quellcode implementiert · **K** = erfolgreich kompiliert · **S** = in Simulation/Host-Test

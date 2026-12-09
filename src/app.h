@@ -5,7 +5,6 @@
 #include "fm1.h"
 #include "dsp.h"
 
-#define APP_TITLE "BT-USB BRUECKE"
 
 /* ---- profiles: 0..4 factory (read-only), 5 CUSTOM, 6..21 USER 01..16 */
 typedef struct {
@@ -38,8 +37,17 @@ typedef struct {
   uint8_t modified; /* work was changed since */
   uint8_t eq_on, bypass, bt_on, source, auto_headroom, limiter, usb_out, autosave;
   int8_t in_gain2, out_gain2; /* 0.5 dB */
-  uint8_t sel_band, usb_pair, rsv[2]; /* usb_pair: the sound card's output pair 0.. (1/2, 3/4 ...), USB_PAIR_ALL */
+  uint8_t sel_band, usb_pair; /* usb_pair: the sound card's output pair 0.. (1/2, 3/4 ...), USB_PAIR_ALL */
+  uint8_t bt_auto, lang;      /* bt_auto: 1 = the radio starts with the FM-1; 0 = only after SEL on the home screen */
+                              /* lang: the screens' language, LANG_EN (0) or LANG_DE */
 } settings_t;
+
+#ifndef APP_BT_NAME
+#define APP_BT_NAME "FM1 Community" /* what the phone sees (firmware.json bt_name) */
+#endif
+
+enum { LANG_EN, LANG_DE, LANG_COUNT };
+#define L(en, de) (app.s.lang == LANG_DE ? (de) : (en)) /* a text in the language chosen */
 
 /* ---- the running state */
 enum { SCR_MAIN, SCR_EQ, SCR_PROFILES, SCR_SETTINGS, SCR_USB, SCR_INFO, SCR_COUNT };
@@ -48,6 +56,7 @@ typedef struct {
   settings_t s;
   int screen, cursor[SCR_COUNT];
   int bt_state;
+  int bt_hold; /* switched on, but the radio waits for the user's SEL: nothing connects by itself after power-on */
   uint32_t bt_since, bt_connects, bt_drops;
   int bt_rc;                 /* the last answer to bt_enable (0 taken, -1 invalid, -2 busy, -3 not ready) */
   uint8_t bt_feat, bt_ready; /* what the stack reports */
@@ -83,6 +92,7 @@ void app_store_profile(int p);
 void app_factory_reset(void);
 void app_bt_set(int on);
 void app_bt_restart(void);
+void app_bt_confirm(void); /* the user's yes after power-on: start the radio */
 void app_toast(const char *s);
 int profile_valid(int p);
 

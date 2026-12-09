@@ -82,10 +82,16 @@ static uint8_t nalts;
 static struct {
   uint8_t want, on, state, tried, seen, line_idle, answered;
   uint8_t next_addr, dev, poll_h, poll_p;
+  uint8_t dev_h, dev_p;   /* the hub (index, 0xFF: none) and the port the card is on */
+  volatile uint8_t gone;  /* the ISR: that port lost the card */
   uint8_t ac_iface;
   volatile uint8_t run, fault, primed, variant;
   uint8_t diag, diag_depth, diag_port, retries; /* where the last device failed (MV_UD_*), its hub level and port */
   uint16_t vid, pid;                            /* the last device seen */
+  /* what the page shows: the failure deepest behind the hubs. A hub's own card reader (no audio, level 1) is not
+   * to hide why the interface behind its own hub (level 3) failed. */
+  uint8_t r_diag, r_depth, r_port;
+  uint16_t r_vid, r_pid;
   volatile uint8_t pair; /* the channel pair the output goes to (0: 1/2, 1: 3/4, ...), MV_UH_ALL: every pair */
   /* the stream */
   uint8_t ep, interval, fb_ep, fb_interval, ch, sub, bits, uac2, sync, nmax, fsz;
@@ -93,6 +99,9 @@ static struct {
   /* the ISR */
   uint8_t div, idle, last_frame, tog, stuck;
   uint32_t out_acc, out_q16;       /* frames a millisecond, Q16: nominal */
+  uint32_t rate2, q2;              /* the other rate (44.1 <-> 48 kHz), taken when the card's feedback says so; 0: none */
+  int32_t step2;
+  uint8_t fb_off;                  /* feedback values in a row that fit the other rate */
   volatile uint32_t fb_q16;         /* from the feedback endpoint, 0 = none yet */
   uint32_t frac;                    /* read position's fraction, Q20 */
   uint16_t box[29];                 /* the fill over the last 29 ms (~10 blocks of 128: their sawtooth averages out) */
@@ -107,14 +116,19 @@ static struct {
 } uh;
 
 /* the hubs on the way to the card: a hub on the port and one behind it (two levels: a powered hub and the hub inside
- * an interface such as the Traktor Kontrol Z2). ports 0 = a free slot. parent / pport: where it sits (parent 0xFF:
+ * an interface that has its own). ports 0 = a free slot. parent / pport: where it sits (parent 0xFF:
  * on the FM-1's port). All full speed, so no transaction translator and no PRE: low speed devices are left out. */
 #define MAX_HUBS 8u
 #define HUB_LEVELS 4u /* (big hubs are two hub chips in a row: such a hub and an interface's own hub make three) */
 static struct {
   uint8_t addr, mps, ports, parent, pport, fail; /* fail: ports with a device that did not answer (tried again) */
 } hubs[MAX_HUBS];
-static void fail(uint8_t step) { uh.diag = step; }
+static void fail(uint8_t step) {
+  uh.diag = step;
+  if (!uh.r_diag || uh.diag_depth >= uh.r_depth) {
+    uh.r_diag = step, uh.r_depth = uh.diag_depth, uh.r_port = uh.diag_port, uh.r_vid = uh.vid, uh.r_pid = uh.pid;
+  }
+}
 
 /* the panel interrupt reads uh.* and the ring; these few are all the control task changes while it runs */
 static FM1_AUDIO_CODE void publish(void) { CSYNC(); }
@@ -501,6 +515,7 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
   }
   addr = uh.next_addr++;
   uh.diag_depth = depth, uh.diag_port = pport;
+  uh.vid = 0, uh.pid = 0; /* (not the device before's, if this one stays silent) */
   r = ctl_in(0, 0x80, 6, 0x0100, 0, 8, d, 8);
   if (r < 8) {
     fail(MV_UD_NOANSWER);
@@ -558,7 +573,7 @@ static int probe(uint8_t depth, uint8_t parent, uint8_t pport) {
     fail(MV_UD_FORMAT);
     return 0;
   }
-  uh.dev = addr;
+  uh.dev = addr, uh.dev_h = parent, uh.dev_p = pport;
   return 1;
 }
 
@@ -631,6 +646,7 @@ static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
     fail(MV_UD_LOWSPEED);
     return 0;
   }
+  uh.diag = 0; /* (what an earlier device failed at is not this one's) */
   for (uint32_t k = 0; k < 3u; k++) {
     if (!port_reset(h, p, RECOVERY[k])) {
       continue;
@@ -638,13 +654,16 @@ static int hub_port_probe(uint8_t h, uint8_t p, uint32_t st, uint8_t depth) {
     if (probe(depth, h, p)) {
       return 1;
     }
-    if (uh.diag >= MV_UD_NOAUDIO || uh.fault) { /* it answered: no use trying again */
-      return 0;
-    }
     for (uint8_t k = 0; k < MAX_HUBS; k++) {
       if (hubs[k].ports && hubs[k].parent == h && hubs[k].pport == p) {
         return 0; /* a hub, set up: what is behind it is its own business */
       }
+    }
+    /* given up: its port off (CLEAR_FEATURE(PORT_ENABLE)). It may still sit at address 0, and the next port's
+     * reset would put a second device there. */
+    ctl_in(hubs[h].addr, 0x23, 1, 1, p, 0, 0, hubs[h].mps);
+    if (uh.diag >= MV_UD_NOAUDIO || uh.fault) { /* it answered: no use trying again */
+      return 0;
     }
   }
   hubs[h].fail |= (uint8_t)(1u << p); /* silent: tried again later */
@@ -654,14 +673,17 @@ static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uint8_t depth, u
   uint8_t b[16], ports, p, h;
   uint32_t good;
   if (ctl_in(addr, 0x00, 9, cfgval, 0, 0, 0, mps) < 0) {
+    fail(MV_UD_SETCONFIG);
     return 0;
   }
   if (ctl_in(addr, 0xA0, 6, 0x2900, 0, 9, b, mps) < 7) {
+    fail(MV_UD_CONFIG);
     return 0;
   }
   for (h = 0; h < MAX_HUBS && hubs[h].ports; h++) {
   }
   if (h == MAX_HUBS) {
+    fail(MV_UD_DEEP);
     return 0;
   }
   ports = b[2] > 7u ? 7u : b[2];
@@ -675,6 +697,7 @@ static int hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uint8_t depth, u
   uh.poll_ms = fm1_millis();
   for (p = 1; p <= ports; p++) {
     if (!hub_status(h, p, b)) {
+      fail(MV_UD_NOANSWER); /* (the hub itself went silent) */
       return 0;
     }
     if (hub_port_probe(h, p, (uint32_t)(b[0] | b[1] << 8), (uint8_t)(depth + 1u))) {
@@ -730,6 +753,14 @@ static void stream_start(void) {
   uh.out_q16 = (uint32_t)(((uint64_t)uh.rate << 16) / 1000u);
   uh.step_nom = (int32_t)(((uint64_t)44118u << 20) / uh.rate); /* the FM-1's ~44118 Hz to the card's rate */
   uh.step = uh.step_nom;
+  /* A card may run at the other rate than it was set to (a UAC 2 clock that ignores SET_CUR and cannot be read):
+   * 44.1 kHz data played at 48 kHz is too high and crackles. Its feedback tells: then the stream follows. */
+  uh.rate2 = uh.rate == 44100u ? 48000u : 44100u, uh.fb_off = 0;
+  if (!uh.fb_ep || (uh.rate2 + 999u) / 1000u > uh.nmax) {
+    uh.rate2 = 0;
+  }
+  uh.q2 = (uint32_t)(((uint64_t)uh.rate2 << 16) / 1000u);
+  uh.step2 = uh.rate2 ? (int32_t)(((uint64_t)44118u << 20) / uh.rate2) : 0;
   uh.target = 192u; /* ~4.4 ms: a 128-frame block arrives at once, a packet takes 44..49 */
   uh.fill_f = (int32_t)(uh.target << 8), uh.integ = 0;
   for (uint32_t k = 0; k < 29u; k++) {
@@ -756,7 +787,8 @@ static void stream_start(void) {
   }
   USB_CON0 &= ~(0x1Fu << 19); /* every endpoint on */
   uh.last_frame = (uint8_t)sie_rd(S_FRAME1);
-  uh.fault = 0;
+  uh.fault = 0, uh.gone = 0;
+  uh.diag = 0, uh.r_diag = 0; /* (a card plays: what an earlier device failed at is history) */
   uh.state = MV_UH_RUN;
   publish();
   uh.run = 1;
@@ -801,7 +833,7 @@ static void connect(void) {
   }
   uh.state = MV_UH_ENUM;
   uh.name[0] = 0;
-  uh.diag = 0, uh.retries = 0, uh.vid = 0, uh.pid = 0;
+  uh.diag = 0, uh.r_diag = 0, uh.retries = 0, uh.vid = 0, uh.pid = 0;
   for (uint32_t t = 0; t < 4u; t++) { /* 50 ms reset, then a recovery that grows for slow devices */
     sie_wr(S_POWER, 0x08u);
     wait_ms(50);
@@ -858,7 +890,7 @@ void mv_usbh_task(void) {
   if (uh.fault) { /* the ISR gave up (unplugged, no progress), or a reconnect was asked */
     uh.run = 0;
     publish();
-    uh.fault = 0;
+    uh.fault = 0, uh.gone = 0;
     host_up();
     uh.state = MV_UH_WAIT;
     uh.tried = 0;
@@ -866,6 +898,21 @@ void mv_usbh_task(void) {
     return;
   }
   if (uh.run) {
+    return;
+  }
+  if (uh.gone) { /* the card left its hub (port_gone, the ISR stopped): the stream off, the hubs' ports watched again */
+    uh.gone = 0;
+    sie_wr(S_INDEX, EP_TX);
+    sie_wr(S_TXCSR1, 0x08u); /* flush */
+    if (uh.fb_ep) {
+      sie_wr(S_INDEX, EP_FB);
+      sie_wr(S_RXCSR1, 0x10u); /* no ReqPkt, flush */
+    }
+    hubs[uh.dev_h].fail |= (uint8_t)(1u << uh.dev_p); /* (still there but its port off: probed again) */
+    uh.retries = 0, uh.again_ms = now + 500u;
+    uh.poll_h = uh.dev_h, uh.poll_p = uh.dev_p, uh.poll_ms = now;
+    uh.tried = 1;
+    uh.state = MV_UH_HUB;
     return;
   }
   if ((int32_t)(now - uh.t_ms) < 20 || (int32_t)(now - uh.retry_ms) < 0) {
@@ -918,7 +965,8 @@ void mv_usbh_info(struct mv_usbh_info *i) {
   i->ppm = uh.step_nom ? (int32_t)(((int64_t)(uh.step - uh.step_nom) * 1000000) / uh.step_nom) : 0;
   i->fb_q16 = uh.fb_q16;
   i->hubs = hubs_live();
-  i->diag = uh.diag, i->diag_depth = uh.diag_depth, i->diag_port = uh.diag_port, i->vid = uh.vid, i->pid = uh.pid;
+  i->diag = uh.r_diag, i->diag_depth = uh.r_depth, i->diag_port = uh.r_port;
+  i->vid = uh.r_diag ? uh.r_vid : uh.vid, i->pid = uh.r_diag ? uh.r_pid : uh.pid;
 }
 
 /* --------------------------------------------------------------------------------- audio interrupt --- */
@@ -1028,6 +1076,59 @@ static FM1_AUDIO_CODE void control(void) {
   uh.step = uh.step_nom + corr;
 }
 
+/* A card behind a hub that is unplugged: the FM-1's port still sees the hub, and an isochronous OUT has no
+ * handshake. So the card's port is asked at its hub (GET_STATUS, as hub_status) every 256 packets. The SIE has one
+ * function address and one index for all endpoints, and the ISR owns them while the stream runs: the task cannot
+ * ask. It is done here, in one go, in the gap of a frame: the last packet has left, the next is not loaded yet
+ * (three short transactions, ~0.1 ms on the bus), then the address is the card's again and the packet follows.
+ * No packet is skipped. A hub that does not finish before the next frame is left alone until the next time. */
+static FM1_AUDIO_CODE int isr_csr0(uint32_t set, uint32_t clr, uint32_t frame) { /* 0 ok, -1 no answer, -2, -3 */
+  for (uint32_t n = 0; n < 2000u; n++) {
+    uint32_t v = sie_rd(S_CSR0);
+    if (v & 0x14u) { /* RxStall, Error */
+      sie_wr(S_CSR0, 0);
+      return (v & 0x10u) ? -1 : -2;
+    }
+    if ((v & set) == set && !(v & clr)) {
+      return 0;
+    }
+    if (sie_rd(S_FRAME1) != frame) {
+      break;
+    }
+  }
+  sie_wr(S_CSR0, 0);
+  return -3;
+}
+static FM1_AUDIO_CODE int port_gone(uint32_t frame) { /* 1 = the hub is silent, or its port lost the card */
+  uint32_t st = 3u; /* connected, enabled, no change: also when the hub was too slow */
+  int r;
+  sie_wr(S_FADDR, hubs[uh.dev_h].addr);
+  sie_wr(S_INDEX, 0);
+  ep0buf[0] = 0xA3, ep0buf[1] = 0, ep0buf[2] = 0, ep0buf[3] = 0;
+  ep0buf[4] = uh.dev_p, ep0buf[5] = 0, ep0buf[6] = 4, ep0buf[7] = 0;
+  CSYNC();
+  USB_EP0_ADR = (uint32_t)(uintptr_t)ep0buf;
+  USB_EP0_CNT = 8;
+  sie_wr(S_CSR0, 0x0Au); /* SetupPkt | TxPktRdy */
+  r = isr_csr0(0, 0x02u, frame);
+  if (!r) {
+    sie_wr(S_CSR0, 0x20u); /* ReqPkt */
+    r = isr_csr0(0x01u, 0, frame);
+  }
+  if (!r) {
+    if (sie_rd(S_COUNT0) >= 4u) {
+      SSYNC();
+      st = (ep0buf[0] & 3u) | (ep0buf[2] & 1u) << 2; /* connection, enable, connection change */
+    }
+    sie_wr(S_CSR0, 0);
+    sie_wr(S_CSR0, 0x42u); /* status: StatusPkt | TxPktRdy */
+    isr_csr0(0, 0x02u, frame);
+  }
+  sie_wr(S_FADDR, uh.dev);
+  sie_wr(S_INDEX, EP_TX);
+  return r == -1 || st != 3u;
+}
+
 FM1_AUDIO_CODE void mv_usbh_isr(void) {
   uint32_t csr, frame, n;
   if (!uh.run) {
@@ -1050,6 +1151,11 @@ FM1_AUDIO_CODE void mv_usbh_isr(void) {
   if (!(csr & 0x01u) && frame != uh.last_frame) { /* the last packet went, and a new frame began */
     uint8_t *b = txbuf[uh.tog];
     uint32_t q = uh.fb_q16 ? uh.fb_q16 : uh.out_q16;
+    if (uh.dev_h != 0xFFu && !(uh.pkts & 0xFFu) && port_gone(frame)) {
+      uh.run = 0;
+      uh.gone = 1;
+      return;
+    }
     uh.last_frame = (uint8_t)frame;
     uh.out_acc += q;
     n = uh.out_acc >> 16;
@@ -1087,6 +1193,17 @@ FM1_AUDIO_CODE void mv_usbh_isr(void) {
         if (q > uh.out_q16 - (uh.out_q16 >> 6) && q < uh.out_q16 + (uh.out_q16 >> 6)) {
           uh.fb_q16 = q;
           uh.fbn++;
+          uh.fb_off = 0;
+        } else if (uh.rate2 && q > uh.q2 - (uh.q2 >> 6) && q < uh.q2 + (uh.q2 >> 6)) {
+          if (++uh.fb_off >= 32u) { /* the card runs at the other rate: follow it */
+            uint32_t r = uh.rate, o = uh.out_q16;
+            int32_t st = uh.step_nom;
+            uh.rate = uh.rate2, uh.out_q16 = uh.q2, uh.step_nom = uh.step2;
+            uh.rate2 = r, uh.q2 = o, uh.step2 = st;
+            uh.step = uh.step_nom, uh.integ = 0, uh.fb_q16 = q, uh.fb_off = 0;
+          }
+        } else {
+          uh.fb_off = 0;
         }
       }
       sie_wr(S_RXCSR1, 0x10u);

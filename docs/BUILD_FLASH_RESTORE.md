@@ -1,83 +1,79 @@
-# Bauen, Flashen, Wiederherstellen
+# Building, flashing, restoring
 
-## 1. Toolchain (reproduzierbar)
+## 1. Toolchain
 
-| Komponente | Version |
+| Part | Version |
 |---|---|
-| Docker-Image | `konsumer/foma-toolchain@sha256:722764b0fa28f2e19b53a001acc5b9c26af026b53c9b59ec89e4c078780bd42b` |
-| darin: JieLi-Linux-Toolchain | `jieli-linux-toolchains-20260730.1`, PI32v2 clang 4.0.1 (`-target pi32v2 -mcpu=r3`) |
-| M-VAVE FM1 SDK | fm1_open V14 (`4d266850f8a4…`), vendort in `platform/mvave/sdk` |
-| foma-Basis | `885100f` (Branch `btdsp` in diesem Repo) |
-| Compiler-Flags (mvave) | `tools/build.py: MV_FLAGS` (u. a. `-O2 -fwrapv -ffunction-sections -fdata-sections`) |
-| Host-Tests | clang des Docker-Images (x86-64), `-std=c11 -O2 -Wall -Wextra` |
+| Docker image | `konsumer/foma-toolchain@sha256:722764b0fa28f2e19b53a001acc5b9c26af026b53c9b59ec89e4c078780bd42b` |
+| in it: JieLi Linux toolchain | `jieli-linux-toolchains-20260730.1`, PI32v2 clang 4.0.1 (`-target pi32v2 -mcpu=r3`) |
+| M-VAVE FM1 SDK | fm1_open V14 (`4d266850f8a4…`), vendored in `platform/mvave/sdk` |
+| foma base | `885100f` |
+| compiler flags (mvave) | `tools/build.py: MV_FLAGS` (`-O2 -fwrapv -ffunction-sections -fdata-sections`; `src/ui.c` with `-Os`, the flash is nearly full) |
+| host tests | the Docker image's clang (x86-64) |
 
-Gebaut wurde unter Windows 11 mit WSL2 (Ubuntu) und Docker in WSL. Jede Linux-Maschine mit Docker geht genauso.
+Any Linux machine with Docker works; on Windows use WSL2 with Docker.
 
-## 2. Bauen
-
-```bash
-./build.sh
-```
-
-Ergebnis: `build/fm1-bt-dsp-0.1.fwsc` (Firmware-Paket, M-VAVE-Format, Identität `FM-1_8000001`) und
-`build/web/` (Browser-Emulator + Installer). Die Ausgabe nennt Flash- und RAM-Belegung.
+## 2. Building
 
 ```bash
-./tests/run.sh
+./fm1 build
 ```
 
-Host-Tests des DSP-Kerns (siehe Testbericht).
+Result: `build/fm1-bt-usb-<version>.fwsc` (firmware package, M-VAVE format) and `build/web/` (browser emulator +
+installer). The output shows how much of the flash and RAM is used (the image has to fit 443 KiB).
 
-Nach einem Build prüft `tools/check_symbols.sh` (im Container), dass der App-Code keine Soft-Float- oder
-64-Bit-Divisionsroutinen braucht:
+```bash
+./tests/run.sh             # DSP
+./tests/run_usbh_test.sh   # USB host model
+```
+
+After a build, `tools/check_symbols.sh` (in the container) checks that the app code needs no soft-float or 64-bit
+division routines:
 
 ```bash
 docker run --rm -v "$PWD:/work" konsumer/foma-toolchain sh /work/tools/check_symbols.sh
 ```
 
-Tabellen neu erzeugen (nur bei Änderung von Abtastrate/Tabellengrößen): `python3 tools/gen_dsp_tables.py`.
+Configuration: `firmware.json` (`"platform": "mvave"`, options `bluetooth`, `usb_audio`, `hires_out` on;
+`trs_midi`, `midi_clock` off).
 
-Konfiguration: `firmware.json` (`"platform": "mvave"`, Optionen `bluetooth`, `usb_audio`, `hires_out` an;
-`trs_midi`, `midi_clock` aus).
+## 3. Flashing
 
-## 3. Flashen
+> First: **back up projects, presets and samples of the original firmware with the M-VAVE Workbench.** This
+> firmware keeps its settings at the start of the user partition, which the original firmware uses for its data.
+> Charge the battery.
 
-> Vorher: **Projekte, Presets und Samples der Originalfirmware mit der M-VAVE Workbench sichern.** Diese
-> Firmware speichert ihre Einstellungen am Anfang der Nutzerpartition, die die Originalfirmware für ihre Daten
-> verwendet. Akku laden bzw. USB-Strom sicherstellen.
+**M-VAVE Workbench:** the firmware is a normal M-VAVE package – install `dist/mediadtor-0.6.fwsc` like an
+official update.
 
-Der Installer ist foma's Webseite (WebMIDI, Chrome oder Edge; unter Windows geht `tools/flash.py` laut foma
-noch nicht):
+**Installer page** (WebMIDI, Chrome or Edge):
 
-1. `build/web/` ausliefern, z. B. `python -m http.server 8765 --directory build/web` und
-   `http://localhost:8765` in Chrome/Edge öffnen (WebMIDI braucht `localhost` oder HTTPS).
-2. Andere Programme schließen, die den MIDI-Port des FM-1 benutzen.
-3. FM-1 per USB-C verbinden, Tab **Install** → Button **Install** (installiert `build/web/firmware.fwsc`;
-   eine andere Datei: Dateiauswahl + **Install this file**). Das Update läuft in zwei
-   Schritten (Prüfmodus, dann OTA-Loader, Gerät meldet sich dazwischen als `ota-FM-1` neu an).
-4. Bricht es ab: Seite erneut öffnen, Install wiederholen bzw. Tab **Rescue → Finish with this project's firmware** – der FM-1
-   wartet im Update-Modus.
+1. Serve `build/web/` (`./fm1 dev`, or `python3 -m http.server 8765 --directory build/web`) and open it in
+   Chrome/Edge (WebMIDI needs `localhost` or HTTPS).
+2. Close other programs that use the FM-1's MIDI port.
+3. Connect the FM-1 over USB-C, tab **Install** → **Install** (installs `build/web/firmware.fwsc`; another file:
+   choose it + **Install this file**). The update runs in two steps (check mode, then the OTA loader; the device
+   reconnects as `ota-FM-1` in between).
+4. If it stops: open the page again and repeat, or tab **Rescue → Finish with this project's firmware** – the FM-1
+   waits in update mode.
 
-Alternativ: M-VAVEs Workbench (die Firmware ist ein normales M-VAVE-Paket) oder auf macOS/Linux
-`python3 tools/flash.py dist/fm1-bt-dsp-0.1.fwsc`.
+**Command line:** `python3 tools/flash.py dist/mediadtor-0.6.fwsc` (the FM-1 connected over USB).
 
-Der M-VAVE-Updater ist Teil der SDK-Bibliothek und bleibt unverändert: auch mit dieser Firmware nimmt der FM-1
-Updates über USB-MIDI an (Rückweg ist erhalten). Bootloader und Flash-Layout werden nicht verändert.
+M-VAVE's updater is part of the SDK library and stays unchanged: with this firmware too the FM-1 takes updates over
+USB MIDI. Bootloader and flash layout are not changed.
 
-## 4. Wiederherstellung der Originalfirmware
+## 4. Restoring the original firmware
 
-1. **Normalweg:** foma-Webseite, Tab **Rescue**: Datei `FM-1_015.fwsc` auswählen, dann **Install the official
-   firmware**. Sie liegt im
-   offiziellen Repo [m-vave/fm1_open](https://github.com/m-vave/fm1_open) unter `sdk/firmware/` (SHA-256
-   `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a` – die Seite prüft genau diesen Hash; die
-   Datei aus dem geklonten Repo wurde verglichen: stimmt). Alternativ die M-VAVE Workbench mit der aktuellen
-   offiziellen Firmware (V16).
-2. Danach die gesicherten Projekte/Presets mit der Workbench zurückspielen.
-3. **Notfall** (FM-1 startet nicht mehr, kein MIDI-Port): der Masken-ROM-Modus `WL82 UBOOT1.00`
-   (USB-Massenspeicher-ID `4C4A:8057`) – Vorgehen in
+1. **The normal way:** installer page, tab **Rescue**: choose `FM-1_015.fwsc`, then **Install the official
+   firmware**. The file is in the official repository [m-vave/fm1_open](https://github.com/m-vave/fm1_open) under
+   `sdk/firmware/` (SHA-256 `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a` – the page checks
+   exactly this hash). Or the M-VAVE Workbench with the current official firmware.
+2. Then restore your projects/presets with the Workbench.
+3. **Emergency** (the FM-1 does not start, no MIDI port): the mask ROM mode `WL82 UBOOT1.00` (USB mass storage ID
+   `4C4A:8057`) – see
    [aroum/fm1-custom-fw REVERSE_ENGINEERING.md §1.3](https://github.com/aroum/fm1-custom-fw/blob/main/REVERSE_ENGINEERING.md)
-   (jl-uboot-tool / MvaveFM1Unbricker; **niemals** `0x0000–0x3FFF` beschreiben, App ab `0x4000`). Für einen
-   harten Brick: RP2040-Dongle („FM-1 Transporter“). Die foma-Webseite (Tab Rescue) beschreibt den Weg ebenfalls.
+   (jl-uboot-tool / MvaveFM1Unbricker; **never** write `0x0000–0x3FFF`, the app starts at `0x4000`). The installer
+   page (tab Rescue) describes this way too.
 
-Hinweis: Mit der „mvave“-Plattform gibt es **keinen** OCT−-Rettungsmodus (der gehört zur Felucca-Plattform);
-Rückwege sind M-VAVEs Updater, die Workbench und das Boot-ROM.
+Note: on the "mvave" platform there is **no** OCT− rescue mode (that belongs to the Felucca platform); the ways back
+are M-VAVE's updater, the Workbench and the boot ROM.

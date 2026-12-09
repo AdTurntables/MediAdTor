@@ -1,5 +1,7 @@
 # Technik: Bestandsaufnahme, Signalweg, Bluetooth, USB, Equalizer
 
+> Background research from the predecessor firmware *FM1 BT DSP* (German, November 2026): hardware, signal path, Bluetooth, USB device mode, EQ. The USB host is described in [USB-HOST.md](USB-HOST.md).
+
 Alle Aussagen sind mit der Quelle markiert. **[verifiziert]** heißt: im Quellcode bzw. in den Headern / der
 Bibliothek nachgesehen. **[abgeleitet]** heißt: aus Symbolnamen oder Dokumentation geschlossen, nicht direkt
 belegt. Nichts davon ist auf Hardware gemessen.
