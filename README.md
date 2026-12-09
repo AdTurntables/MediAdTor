@@ -137,8 +137,15 @@ Details: [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md). How the USB
 
 Built on [foma](https://github.com/konsumer/foma) (David Konsumer), which brings the toolchain, the M-VAVE SDK
 platform, the emulator and the installer. The USB host is based on the USB MIDI host of
-[felucca-bsp](https://github.com/hugelton/felucca-bsp) (Leo Kuroshita, Hügelton Instruments). Bluetooth comes from
-M-VAVE's SDK ([m-vave/fm1_open](https://github.com/m-vave/fm1_open)).
+[felucca-bsp](https://github.com/hugelton/felucca-bsp) (Leo Kuroshita, Hügelton Instruments; with Adrien Tibi and
+Kerem Kilic, ported from Melodee). Bluetooth audio comes from M-VAVE's SDK
+([m-vave/fm1_open](https://github.com/m-vave/fm1_open)). foma itself carries work of
+[Felucca](https://github.com/hugelton/Felucca), [SLOOP](https://github.com/isod89/sloop-fm1) (isod89),
+[Dinghy](https://github.com/zvenson/dinghy) (zvenson), [X0X](https://github.com/charlesvestal/fm1-x0x) and
+[fm1-base](https://github.com/charlesvestal/fm1-base) (Charles Vestal), the BLE stack of
+[Optimist](https://github.com/w0ts/optimist) (Henri David) and the reverse engineering of
+[aroum/fm1-custom-fw](https://github.com/aroum/fm1-custom-fw). Font: Terminus (SIL OFL 1.1). Thank you all.
+Who wrote what, file by file: [LICENSING.md](LICENSING.md).
 
 GPL-3.0-only (`LICENSE`). `platform/mvave/usbh.c` and its tests are MPL-2.0. `platform/mvave` contains M-VAVE's
 code: GPLv3 with M-VAVE's SDK linking exception; the binary SDK library `libfm1_engine.a` is under M-VAVE's own

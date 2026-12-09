@@ -86,4 +86,9 @@ Alle Tasten, Seiten und Einstellungen: [docs/BEDIENUNG.md](docs/BEDIENUNG.md).
 - Zurück in den Geräte-Modus (Computer) geht es nur per Neustart.
 - Zusätzliche Latenz zur Bluetooth-Strecke: etwa 4–6 ms plus der Puffer der Soundkarte.
 
-Bauen, Tests, Lizenzen und Danksagungen: siehe [README.md](README.md) (englisch).
+## Dank
+
+MediAdTor baut auf [foma](https://github.com/konsumer/foma) (David Konsumer) und dem USB-Host von
+[felucca-bsp](https://github.com/hugelton/felucca-bsp) (Leo Kuroshita) auf, Bluetooth kommt aus M-VAVEs SDK
+([m-vave/fm1_open](https://github.com/m-vave/fm1_open)). Alle Beteiligten und Lizenzen, Datei für Datei:
+[LICENSING.md](LICENSING.md). Bauen und Tests: [README.md](README.md) (englisch).
