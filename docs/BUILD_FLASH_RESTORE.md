@@ -19,7 +19,7 @@ Any Linux machine with Docker works; on Windows use WSL2 with Docker.
 ./fm1 build
 ```
 
-Result: `build/fm1-bt-usb-<version>.fwsc` (firmware package, M-VAVE format) and `build/web/` (browser emulator +
+Result: `build/mediadtor-<version>.fwsc` (firmware package, M-VAVE format) and `build/web/` (browser emulator +
 installer). The output shows how much of the flash and RAM is used (the image has to fit 443 KiB).
 
 ```bash
@@ -43,10 +43,11 @@ Configuration: `firmware.json` (`"platform": "mvave"`, options `bluetooth`, `usb
 > firmware keeps its settings at the start of the user partition, which the original firmware uses for its data.
 > Charge the battery.
 
-**M-VAVE Workbench:** the firmware is a normal M-VAVE package – install `dist/mediadtor-0.6.fwsc` like an
-official update.
+**M-VAVE Workbench:** the firmware is a normal M-VAVE package – install `mediadtor-0.6.fwsc` (from the
+[Releases](https://github.com/AdTurntables/MediAdTor/releases), or your own build from `build/`) like an official update.
 
-**Installer page** (WebMIDI, Chrome or Edge):
+**Installer page** (WebMIDI, Chrome or Edge): the current release is always on
+**https://adturntables.github.io/MediAdTor/** – open it, connect the FM-1 and press **Install**. To test your own build locally:
 
 1. Serve `build/web/` (`./fm1 dev`, or `python3 -m http.server 8765 --directory build/web`) and open it in
    Chrome/Edge (WebMIDI needs `localhost` or HTTPS).
@@ -57,15 +58,16 @@ official update.
 4. If it stops: open the page again and repeat, or tab **Rescue → Finish with this project's firmware** – the FM-1
    waits in update mode.
 
-**Command line:** `python3 tools/flash.py dist/mediadtor-0.6.fwsc` (the FM-1 connected over USB).
+**Command line:** `python3 tools/flash.py mediadtor-0.6.fwsc` (the FM-1 connected over USB).
 
 M-VAVE's updater is part of the SDK library and stays unchanged: with this firmware too the FM-1 takes updates over
 USB MIDI. Bootloader and flash layout are not changed.
 
 ## 4. Restoring the original firmware
 
-1. **The normal way:** installer page, tab **Rescue**: choose `FM-1_015.fwsc`, then **Install the official
-   firmware**. The file is in the official repository [m-vave/fm1_open](https://github.com/m-vave/fm1_open) under
+1. **The normal way:** [installer page](https://adturntables.github.io/MediAdTor/), tab **Rescue**: choose M-VAVE's FM-1 V15 file (`FM-1.fwsc`,
+   linked on the page; the same file as `FM-1_015.fwsc`), then **Install the official
+   firmware**. It is also in the official repository [m-vave/fm1_open](https://github.com/m-vave/fm1_open) under
    `sdk/firmware/` (SHA-256 `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a` – the page checks
    exactly this hash). Or the M-VAVE Workbench with the current official firmware.
 2. Then restore your projects/presets with the Workbench.

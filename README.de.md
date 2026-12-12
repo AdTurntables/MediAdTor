@@ -8,6 +8,17 @@
 > jeder Hub wurden ausprobiert, und es kann sich noch etwas ändern. Vor dem Flashen den FM-1 sichern – der Weg zurück
 > zur Originalfirmware steht in [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md#4-restoring-the-original-firmware).
 
+## Download & Installation
+
+**Aktuelle Version: 0.6 Beta** – zwei Wege auf den FM-1:
+
+- **Im Browser (am einfachsten):** die Installer-Seite **[adturntables.github.io/MediAdTor](https://adturntables.github.io/MediAdTor/)** in
+  Chrome oder Edge öffnen, den FM-1 per USB-C anschließen und **Install** drücken. Nichts herunterzuladen.
+- **Als Datei:** [`mediadtor-0.6.fwsc`](https://github.com/AdTurntables/MediAdTor/releases/download/v0.6-beta/mediadtor-0.6.fwsc) aus den [Releases](https://github.com/AdTurntables/MediAdTor/releases) herunterladen und mit der
+  M-VAVE Workbench wie ein offizielles Update installieren.
+
+Vorher Projekte, Presets und Samples mit der M-VAVE Workbench sichern (siehe Schnellstart).
+
 ## Worum geht es?
 
 Der M-VAVE FM-1 ist in letzter Zeit bekannt geworden, weil man für ihn recht einfach eigene Firmware bauen kann. Er
@@ -61,8 +72,8 @@ Am echten Gerät geprüft: Roland S-1 und Behringer UMC204HD, jeweils hinter ein
 ## Schnellstart
 
 1. Projekte, Presets und Samples der Originalfirmware mit der M-VAVE Workbench **sichern**.
-2. [`dist/mediadtor-0.6.fwsc`](dist/mediadtor-0.6.fwsc) **flashen** – mit der M-VAVE Workbench oder der
-   Installer-Seite dieses Projekts ([Anleitung](docs/BUILD_FLASH_RESTORE.md#3-flashing), englisch).
+2. Firmware **installieren** – auf der [Installer-Seite](https://adturntables.github.io/MediAdTor/) oder [`mediadtor-0.6.fwsc`](https://github.com/AdTurntables/MediAdTor/releases/download/v0.6-beta/mediadtor-0.6.fwsc) mit der
+   M-VAVE Workbench (siehe [Download & Installation](#download--installation)).
 3. FM-1 einschalten. Die Startseite zeigt den Weg des Tons als drei Stationen – **Handy → FM-1 → Karte** – und
    darunter groß den **nächsten Schritt**. **SEL** führt ihn aus:
    1. `BLUETOOTH` verbinden: SEL startet Bluetooth (vorher bleibt der Funk aus, damit der FM-1 das Handy nicht von

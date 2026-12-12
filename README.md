@@ -8,6 +8,17 @@
 > tried, and things may still change. Back up your FM-1 before flashing – the way back to the original firmware is
 > described below.
 
+## Download & install
+
+**Current version: 0.6 beta** – two ways to get it onto your FM-1:
+
+- **In the browser (easiest):** open the installer page **[adturntables.github.io/MediAdTor](https://adturntables.github.io/MediAdTor/)** in
+  Chrome or Edge, connect the FM-1 over USB-C and press **Install**. Nothing to download.
+- **As a file:** download [`mediadtor-0.6.fwsc`](https://github.com/AdTurntables/MediAdTor/releases/download/v0.6-beta/mediadtor-0.6.fwsc) from the [Releases](https://github.com/AdTurntables/MediAdTor/releases) and install it with the
+  M-VAVE Workbench like an official update.
+
+Back up your projects, presets and samples with the M-VAVE Workbench first (see the Quick start below).
+
 ## What is this about?
 
 The M-VAVE FM-1 has become well known because you can build your own firmware for it quite easily. But it has
@@ -68,8 +79,8 @@ Tested on real hardware: Roland S-1 and Behringer UMC204HD, each behind a powere
 
 1. **Back up** projects, presets and samples of the original firmware with the M-VAVE Workbench (this firmware
    keeps its settings in the user partition).
-2. **Flash** [`dist/mediadtor-0.6.fwsc`](dist/mediadtor-0.6.fwsc) with the M-VAVE Workbench, or with the
-   installer page of this project (see [Flashing](docs/BUILD_FLASH_RESTORE.md#3-flashing)).
+2. **Install** the firmware: on the [installer page](https://adturntables.github.io/MediAdTor/), or [`mediadtor-0.6.fwsc`](https://github.com/AdTurntables/MediAdTor/releases/download/v0.6-beta/mediadtor-0.6.fwsc) with the
+   M-VAVE Workbench (see [Download & install](#download--install)).
 3. Switch the FM-1 on. The home screen shows the way of the sound as three stations –
    **Phone → FM-1 → Card** – and below it, big, the **next step**. **SEL** does it:
    1. `BLUETOOTH` *connect*: SEL starts Bluetooth. (After power-on the radio stays off until you press SEL, so the
@@ -112,7 +123,7 @@ All controls, screens and settings: [docs/USAGE.md](docs/USAGE.md).
 Needs Docker (Linux, macOS, or Windows with WSL2):
 
 ```bash
-./fm1 build                 # → build/fm1-bt-usb-<version>.fwsc and build/web/ (emulator + installer)
+./fm1 build                 # → build/mediadtor-<version>.fwsc and build/web/ (emulator + installer)
 ./fm1 dev                   # the same, served on http://localhost:8000, rebuilt on save
 ./tests/run.sh              # DSP host tests
 ./tests/run_usbh_test.sh    # USB host against a model of the controller, hubs and cards
@@ -131,7 +142,6 @@ Details: [docs/BUILD_FLASH_RESTORE.md](docs/BUILD_FLASH_RESTORE.md). How the USB
 | `platform/web.c`, `web/` | the browser emulator and the installer page |
 | `tests/` | host tests (DSP, USB host model) |
 | `tools/` | build and packaging scripts |
-| `dist/` | built firmware |
 
 ## Credits and license
 
